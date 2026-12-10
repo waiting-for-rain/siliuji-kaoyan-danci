@@ -1,4 +1,4 @@
-/* 四六级考研单词 — 单页应用，无外部依赖，进度存在 localStorage */
+/* 我的四六级 — 单页应用，无外部依赖，进度存在 localStorage */
 (function () {
   'use strict';
 
