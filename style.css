@@ -419,6 +419,10 @@ label.field { display: block; font-size: 13px; color: var(--muted); margin: 10px
 
 .nav-btn.active { color: var(--accent); font-weight: 700; }
 
+/* 联网状态提示（今日页） */
+.net-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); padding: 6px 2px; }
+.net-resync { border: 1px solid var(--border); background: var(--surface); color: var(--accent); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+
 /* 今日短文 */
 .article-body p { margin: 10px 0; font-size: 16px; }
 .article-body .hl { color: var(--accent); font-weight: 700; }
