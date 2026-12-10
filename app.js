@@ -4,7 +4,9 @@
    美式/英式发音（有道 dictvoice，缓存 + 每次出现自动播放）
    v1.2：发音改用 <audio> 直播 dictvoice（不再 fetch 下载）；底部导航只留今日/刷题/题库/短文；
    今日页加联网状态提示；近义词/短语/联想继续走有道 jsonapi
-   （注意：有道服务器拒绝一切跨域请求，浏览器里 fetch 会 403，见 README） */
+   （注意：有道服务器拒绝一切跨域请求，浏览器里 fetch 会 403，见 README）
+   v1.3：近义词/短语/联想改从 GitHub Pages 预拉好的分块文件取（data/extras/，
+   服务端先拉有道 jsonapi 再分块发布，见 README）；直连有道仅作回退 */
 (function () {
   'use strict';
 
@@ -158,6 +160,21 @@
   }
   function idbPut(store, val) {
     return idbReq(store, 'readwrite', function (st) { return st.put(val); }).catch(function () {});
+  }
+  /* 一次事务批量写入（分块整块缓存进 word_extras 时用） */
+  function idbPutMany(store, vals) {
+    return new Promise(function (resolve) {
+      if (!('indexedDB' in window) || !vals.length) { resolve(); return; }
+      var openReq = window.indexedDB.open(IDB_NAME, IDB_VER);
+      openReq.onsuccess = function () {
+        var db = openReq.result, tx, st;
+        try { tx = db.transaction(store, 'readwrite'); st = tx.objectStore(store); } catch (e) { try { db.close(); } catch (_) {} resolve(); return; }
+        vals.forEach(function (v) { try { st.put(v); } catch (e) {} });
+        tx.oncomplete = function () { try { db.close(); } catch (_) {} resolve(); };
+        tx.onerror = function () { try { db.close(); } catch (_) {} resolve(); };
+      };
+      openReq.onerror = function () { resolve(); };
+    });
   }
 
   /* 上游原始词库 -> 应用内格式（与构建脚本转换规则一致，不编造内容） */
@@ -523,20 +540,70 @@
     return ex;
   }
 
-  /* 先读缓存；没缓存且有网就拉有道；拉不到就返回缓存或 null（留空，不编造） */
+  /* 扩展数据分块：服务端先拉有道 jsonapi，再按词库顺序每 500 词一块发到 GitHub Pages
+     （data/extras/，Pages 带 CORS *，浏览器可直接拉）；分块字段格式见 README。
+     查词流程：IndexedDB 缓存 -> 对应分块（整块缓存）-> 直连有道（浏览器里会 403，仅保留代码路径） */
+  var EXTRAS_BASE = 'https://waiting-for-rain.github.io/siliuji-kaoyan-danci/data/extras/';
+  var EXTRAS_CHUNK = 500;
+  var chunkCache = {}; // 文件名 -> Promise（同一分块一次会话只拉一次；拉失败不缓存，下次重试）
+
+  /* 分块文件里的词条 -> 应用内格式（与 parseYoudaoExtras 的输出形状一致） */
+  function toExtrasRecord(word, words) {
+    if (!words || !words[word]) return null;
+    var e = words[word] || {};
+    return { word: word, source: 'pages',
+      synonyms: e.synonyms || [], phrases: e.phrases || [],
+      assoc: e.association || null, uk_ph: '', us_ph: '', fetchedAt: Date.now() };
+  }
+  /* 按单词在当前级别词库里的下标算所在分块 */
+  function extrasChunkFile(word) {
+    var list = bank();
+    var idx = -1;
+    for (var i = 0; i < list.length; i++) { if (list[i].word === word) { idx = i; break; } }
+    if (idx < 0) return null;
+    var n = Math.floor(idx / EXTRAS_CHUNK);
+    return (state.level === 'cet6' ? 'cet6-' : 'cet4-') + (n < 10 ? '0' + n : '' + n) + '.json';
+  }
+  function fetchExtrasChunk(word) {
+    var file = extrasChunkFile(word);
+    if (!file) return Promise.resolve(null);
+    if (chunkCache[file]) {
+      return chunkCache[file].then(function (words) { return toExtrasRecord(word, words); });
+    }
+    var p = fetchWithTimeout(EXTRAS_BASE + file, 15000)
+      .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
+      .then(function (d) {
+        var words = (d && d.words) || {};
+        var vals = [];
+        Object.keys(words).forEach(function (w) {
+          var r = toExtrasRecord(w, words);
+          if (r) vals.push(r);
+        });
+        if (vals.length) idbPutMany('word_extras', vals);
+        return words;
+      })
+      .catch(function () { delete chunkCache[file]; return null; });
+    chunkCache[file] = p;
+    return p.then(function (words) { return toExtrasRecord(word, words); });
+  }
+
+  /* 先读缓存；没缓存且有网先拉 Pages 分块，拉不到再直连有道；都拉不到就返回缓存或 null（留空，不编造） */
   function fetchWordExtras(word) {
     return idbGet('word_extras', word).then(function (cached) {
       if (cached && cached.word) return cached;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
-      return fetchWithTimeout(YOUDAO_JSONAPI + encodeURIComponent(word), 12000)
-        .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
-        .then(function (d) {
-          var ex = parseYoudaoExtras(word, d);
-          ex.fetchedAt = Date.now();
-          idbPut('word_extras', ex);
-          return ex;
-        })
-        .catch(function () { return (cached && cached.word) ? cached : null; });
+      return fetchExtrasChunk(word).then(function (ex) {
+        if (ex) return ex;
+        return fetchWithTimeout(YOUDAO_JSONAPI + encodeURIComponent(word), 12000)
+          .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
+          .then(function (d) {
+            var e2 = parseYoudaoExtras(word, d);
+            e2.fetchedAt = Date.now();
+            idbPut('word_extras', e2);
+            return e2;
+          })
+          .catch(function () { return (cached && cached.word) ? cached : null; });
+      });
     });
   }
 
@@ -1334,6 +1401,7 @@
     window.__cetTest = {
       getSession: function () { return session; },
       getState: function () { return state; },
+      openDetail: function (word) { var w = null; bank().forEach(function (x) { if (x.word === word) w = x; }); if (w) renderWordDetail(w, false); return !!w; },
       WORDS: WORDS
     };
   } catch (e) {}
