@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>四六级考研单词</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>四六级考研单词</h1>
+  <div class="top-actions">
+    <div class="level-switch" role="tablist" aria-label="选择级别">
+      <button id="btn-cet4" class="level-btn" type="button">四级</button>
+      <button id="btn-cet6" class="level-btn" type="button">六级</button>
+    </div>
+    <button id="btn-theme" class="icon-btn" type="button" title="切换深色 / 浅色">◐</button>
+  </div>
+</header>
+<main id="app" class="app"></main>
+<nav class="bottomnav" aria-label="主导航">
+  <button data-view="today" class="nav-btn" type="button">今日</button>
+  <button data-view="learn" class="nav-btn" type="button">背词</button>
+  <button data-view="quiz" class="nav-btn" type="button">刷题</button>
+  <button data-view="wrong" class="nav-btn" type="button">错题本</button>
+  <button data-view="bank" class="nav-btn" type="button">词库</button>
+</nav>
+<script src="data/words.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
