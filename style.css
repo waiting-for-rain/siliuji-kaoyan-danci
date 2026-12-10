@@ -315,3 +315,8 @@ label.field { display: block; font-size: 13px; color: var(--muted); margin: 10px
 }
 
 .nav-btn.active { color: var(--accent); font-weight: 700; }
+
+/* 今日短文 */
+.article-body p { margin: 10px 0; font-size: 16px; }
+.article-body .hl { color: var(--accent); font-weight: 700; }
+.article-body .chip { cursor: default; }

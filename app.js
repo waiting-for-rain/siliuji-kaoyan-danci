@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var WORDS = window.WORDS || { cet4: [], cet6: [] };
+  var WORDS = window.CET_WORDS || window.WORDS || { cet4: [], cet6: [] };
   var STORE_KEY = 'cetwords-v1';
   var INTERVALS = [1, 3, 7]; // 认识后：1 天、3 天、7 天后复习
   var QUIZ_SIZE = 10;
@@ -67,6 +67,324 @@
     }
   } catch (e) { state = defaultState(); }
   function save() { lsSet(JSON.stringify(state)); }
+
+  /* ---------- 联网：词库更新 + 每日短文（有网用联网的，没网用本地的） ---------- */
+  var UPSTREAM = {
+    cet4: 'https://raw.githubusercontent.com/zyronon/TypeWords/master/public/dicts/en/word/CET4_T.json',
+    cet6: 'https://raw.githubusercontent.com/Kaiyiwing/qwerty-learner/master/public/dicts/CET6_T.json'
+  };
+  var ARTICLE_BASE = 'https://waiting-for-rain.github.io/siliuji-kaoyan-danci/data/articles/';
+  var IDB_NAME = 'cetvocab-db';
+  var IDB_VER = 1;
+  var bankHashes = {};
+
+  function toast(msg) {
+    var t = document.getElementById('app-toast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'app-toast';
+      t.style.cssText = 'position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:#241f31;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:99;box-shadow:0 2px 10px rgba(0,0,0,.25);max-width:88vw;text-align:center;';
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.style.display = 'block';
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function () { t.style.display = 'none'; }, 3500);
+  }
+
+  function fnv1a(str) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return (h >>> 0).toString(16);
+  }
+
+  /* IndexedDB：词库缓存（banks）、文章缓存（articles）、元数据（meta） */
+  function idbReq(store, mode, run) {
+    return new Promise(function (resolve, reject) {
+      if (!('indexedDB' in window)) { reject(new Error('no indexedDB')); return; }
+      var openReq = window.indexedDB.open(IDB_NAME, IDB_VER);
+      openReq.onupgradeneeded = function () {
+        var db = openReq.result;
+        if (!db.objectStoreNames.contains('banks')) db.createObjectStore('banks', { keyPath: 'level' });
+        if (!db.objectStoreNames.contains('articles')) db.createObjectStore('articles', { keyPath: 'date' });
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+      };
+      openReq.onsuccess = function () {
+        var db = openReq.result;
+        var tx, st, req;
+        try {
+          tx = db.transaction(store, mode);
+          st = tx.objectStore(store);
+          req = run(st);
+        } catch (e) { try { db.close(); } catch (_) {} reject(e); return; }
+        req.onsuccess = function () { var v = req.result; try { db.close(); } catch (_) {} resolve(v); };
+        req.onerror = function () { try { db.close(); } catch (_) {} reject(req.error || new Error('idb request failed')); };
+        tx.onerror = function () { try { db.close(); } catch (_) {} reject(tx.error || new Error('idb tx failed')); };
+      };
+      openReq.onerror = function () { reject(openReq.error || new Error('idb open failed')); };
+    });
+  }
+  function idbGet(store, key) {
+    return idbReq(store, 'readonly', function (st) { return st.get(key); }).catch(function () { return undefined; });
+  }
+  function idbPut(store, val) {
+    return idbReq(store, 'readwrite', function (st) { return st.put(val); }).catch(function () {});
+  }
+
+  /* 上游原始词库 -> 应用内格式（与构建脚本转换规则一致，不编造内容） */
+  function convertCET4(raw) {
+    if (!raw || !raw.length) return null;
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var e = raw[i];
+      if (!e || !e.word) continue;
+      var trans = e.trans || [];
+      var parts = [], pos = '';
+      for (var j = 0; j < trans.length; j++) {
+        var t = trans[j];
+        if (!t || !t.pos) continue;
+        // 跳过空释义的条目（如词形小标题 budgetary / Christianly），并去掉 [计] 这类方括号标注
+        var cn = String(t.cn || '').replace(/\[[^\]]*\]/g, '').trim();
+        if (!cn) continue;
+        if (!pos) pos = t.pos;
+        parts.push(t.pos + ' ' + cn);
+      }
+      var s = (e.sentences && e.sentences[0]) || null;
+      out.push({
+        word: e.word,
+        phonetic: e.phonetic0 ? '/' + e.phonetic0 + '/' : '',
+        pos: pos,
+        meaning: parts.join('；'),
+        example: s ? (s.c || '') : '',
+        example_cn: s ? (s.cn || '') : ''
+      });
+    }
+    out.sort(function (a, b) { return a.word.toLowerCase() < b.word.toLowerCase() ? -1 : (a.word.toLowerCase() > b.word.toLowerCase() ? 1 : 0); });
+    return out;
+  }
+  function convertCET6(raw) {
+    if (!raw || !raw.length) return null;
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var e = raw[i];
+      if (!e || !e.name) continue;
+      var ph = ((e.ukphone || e.usphone) || '').trim();
+      var trans = e.trans || [];
+      var parts = [], pos = '';
+      for (var j = 0; j < trans.length; j++) {
+        var t = String(trans[j] || '').trim();
+        if (!t) continue;
+        var m = t.match(/^(.*?)\s*\(([^()]*)\)\s*$/);
+        if (m) { if (!pos) pos = m[2].trim(); parts.push(m[2].trim() + ' ' + m[1].trim()); }
+        else parts.push(t);
+      }
+      out.push({
+        word: e.name,
+        phonetic: ph ? '/' + ph + '/' : '',
+        pos: pos,
+        meaning: parts.join('；'),
+        example: '',
+        example_cn: ''
+      });
+    }
+    out.sort(function (a, b) { return a.word.toLowerCase() < b.word.toLowerCase() ? -1 : (a.word.toLowerCase() > b.word.toLowerCase() ? 1 : 0); });
+    return out;
+  }
+  function validBank(list) {
+    if (!list || list.length < 100) return false;
+    var seen = {};
+    for (var i = 0; i < list.length; i++) {
+      var w = list[i];
+      if (!w || !w.word || !w.meaning) return false;
+      if (seen[w.word]) return false;
+      seen[w.word] = 1;
+    }
+    return true;
+  }
+
+  /* 启动时先读 IndexedDB 里的词库缓存（有就替换内嵌版） */
+  function loadCachedBanks() {
+    return Promise.all([idbGet('banks', 'cet4'), idbGet('banks', 'cet6')]).then(function (rows) {
+      var changed = false;
+      rows.forEach(function (row) {
+        if (row && row.level && validBank(row.words)) {
+          WORDS[row.level] = row.words;
+          bankHashes[row.level] = row.hash;
+          changed = true;
+        }
+      });
+      if (changed) {
+        if (currentView === 'today') renderToday();
+        else if (currentView === 'bank') renderBank('');
+      }
+    }).catch(function () { /* 没缓存或 IndexedDB 不可用：静默用内嵌词库 */ });
+  }
+
+  function fetchWithTimeout(url, ms) {
+    return new Promise(function (resolve, reject) {
+      var ctrl = null, timer = null;
+      try { ctrl = new AbortController(); } catch (e) {}
+      if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms || 20000);
+      fetch(url, ctrl ? { signal: ctrl.signal } : {})
+        .then(function (res) { if (timer) clearTimeout(timer); resolve(res); })
+        .catch(function (err) { if (timer) clearTimeout(timer); reject(err); });
+    });
+  }
+
+  /* 启动时检查上游词库更新：有网才查，每天最多一次；失败静默用本地 */
+  function checkUpstreamUpdates() {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve();
+    return idbGet('meta', 'lastBankCheck').then(function (row) {
+      if (row && row.value === todayStr()) return;
+      var levels = ['cet4', 'cet6'];
+      var converters = { cet4: convertCET4, cet6: convertCET6 };
+      return Promise.all(levels.map(function (level) {
+        return fetchWithTimeout(UPSTREAM[level], 25000)
+          .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.text(); })
+          .catch(function () { return null; })
+          .then(function (text) { return { level: level, text: text }; });
+      })).then(function (results) {
+        var updated = [];
+        var jobs = [];
+        results.forEach(function (r) {
+          if (r.text == null) return; // 拉取失败：用本地，不报错
+          var parsed;
+          try { parsed = JSON.parse(r.text); } catch (e) { return; }
+          var list = converters[r.level](parsed);
+          if (!validBank(list)) return;
+          var hash = fnv1a(JSON.stringify(list));
+          if (bankHashes[r.level] === hash) return; // 内容没变
+          jobs.push(idbPut('banks', { level: r.level, hash: hash, count: list.length, words: list, updatedAt: todayStr() }).then(function () {
+            WORDS[r.level] = list;
+            bankHashes[r.level] = hash;
+            updated.push(r.level);
+          }));
+        });
+        return Promise.all(jobs).then(function () {
+          return idbPut('meta', { key: 'lastBankCheck', value: todayStr() });
+        }).then(function () {
+          if (updated.length) {
+            toast('词库已更新（' + updated.map(function (l) { return l === 'cet4' ? '四级' : '六级'; }).join('、') + '）');
+            if (currentView === 'today') renderToday();
+            else if (currentView === 'bank') renderBank('');
+          }
+        });
+      });
+    }).catch(function () { /* 静默失败：用本地词库 */ });
+  }
+
+  /* ---------- 今日短文 ---------- */
+  var articleState = { mode: 'article', article: null, date: '', fromCache: false };
+  function articleUrl(dateStr, bust) {
+    return ARTICLE_BASE + dateStr + '.json' + (bust ? '?t=' + Date.now() : '');
+  }
+  function todayStudiedWords() {
+    var t = todayStr();
+    var out = [], seen = {};
+    ['cet4', 'cet6'].forEach(function (level) {
+      var p = state.progress[level] || {};
+      (WORDS[level] || []).forEach(function (w) {
+        var pr = p[w.word];
+        if (pr && pr.seen && pr.lastDone === t && !seen[w.word]) { seen[w.word] = 1; out.push(w); }
+      });
+    });
+    return out;
+  }
+  function highlightWords(text, words) {
+    var sorted = (words || []).slice().sort(function (a, b) { return b.length - a.length; });
+    var out = esc(text);
+    sorted.forEach(function (w) {
+      if (!w) return;
+      var safe = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      var re = new RegExp('\\b' + safe + '\\b', 'gi');
+      out = out.replace(re, function (m) { return '<b class="hl">' + m + '</b>'; });
+    });
+    return out;
+  }
+  function renderArticle() {
+    var t = todayStr();
+    app.innerHTML = '<h2>今日短文 · ' + esc(t) + '</h2><div class="card"><p class="muted">正在加载今日短文…</p></div>';
+    loadArticle(false);
+  }
+  function loadArticle(force) {
+    var t = todayStr();
+    var online = !(typeof navigator !== 'undefined' && navigator.onLine === false);
+    function showCachedOrReview() {
+      return idbGet('articles', t).then(function (row) {
+        if (row && row.article && row.article.paragraphs && row.article.paragraphs.length) {
+          articleState = { mode: 'article', article: row.article, date: t, fromCache: true };
+        } else {
+          articleState = { mode: 'review', article: null, date: t, fromCache: false };
+        }
+        renderArticleView();
+      }).catch(function () {
+        articleState = { mode: 'review', article: null, date: t, fromCache: false };
+        renderArticleView();
+      });
+    }
+    if (online) {
+      fetchWithTimeout(articleUrl(t, force), 10000)
+        .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
+        .then(function (a) {
+          if (!a || !a.paragraphs || !a.paragraphs.length) throw new Error('bad article');
+          return idbPut('articles', { date: t, article: a, fetchedAt: Date.now() }).then(function () {
+            articleState = { mode: 'article', article: a, date: t, fromCache: false };
+            renderArticleView();
+          });
+        })
+        .catch(function () { showCachedOrReview(); });
+    } else {
+      showCachedOrReview();
+    }
+  }
+  function renderArticleView() {
+    var t = articleState.date;
+    var html = '<h2>今日短文 · ' + esc(t) + '</h2>';
+    if (articleState.mode === 'article' && articleState.article) {
+      var a = articleState.article;
+      var words = a.words || [];
+      var paras = a.paragraphs.map(function (p) { return '<p>' + highlightWords(p, words) + '</p>'; }).join('');
+      var chips = words.map(function (w) { return '<span class="chip">' + esc(w) + '</span>'; }).join('');
+      var trans = a.translation || '';
+      html += '<div class="card article-body">' +
+        (a.title ? '<h3 style="margin-top:0">' + esc(a.title) + '</h3>' : '') +
+        paras +
+        (chips ? '<div class="tag-row">' + chips + '</div>' : '') +
+        (trans ? '<button class="btn secondary block" id="btn-trans">看中文译文</button><div id="article-trans" style="display:none"><p>' + esc(trans).split('\n').join('</p><p>') + '</p></div>' : '') +
+        '</div>' +
+        (articleState.fromCache ? '<p class="muted">这是离线缓存的文章（今天还没拉到新文章）。</p>' : '') +
+        '<button class="btn block" id="btn-new-article">换一篇</button>';
+    } else {
+      var studied = todayStudiedWords();
+      if (studied.length) {
+        var rows = studied.map(function (w) {
+          return '<div class="word-row"><div class="row-top"><span class="w">' + esc(w.word) + '</span><span class="ph">' + esc(w.phonetic) + '</span></div><div class="m">' + esc(w.pos) + ' ' + esc(w.meaning) + '</div>' + (w.example ? '<div class="detail"><div class="ex">' + esc(w.example) + '</div><div class="ex-cn">' + esc(w.example_cn) + '</div></div>' : '') + '</div>';
+        }).join('');
+        html += '<div class="card"><h3 style="margin-top:0">今日复习卡（今天背过的 ' + studied.length + ' 个词）</h3><p class="muted">今天的短文还没拉到，先复习一下今天背过的词。</p></div>' + rows +
+          '<button class="btn block" id="btn-new-article">换一篇</button>';
+      } else {
+        html += '<div class="card empty">今天的短文还没生成，今天也还没有背词。先去背几个词，短文每天 21:30 生成。</div>' +
+          '<button class="btn secondary block" id="btn-go-learn">去背词</button>';
+      }
+    }
+    app.innerHTML = html;
+    var tb = document.getElementById('btn-trans');
+    if (tb) tb.addEventListener('click', function () {
+      var d = document.getElementById('article-trans');
+      var show = d.style.display === 'none';
+      d.style.display = show ? '' : 'none';
+      tb.textContent = show ? '收起译文' : '看中文译文';
+    });
+    var nb = document.getElementById('btn-new-article');
+    if (nb) nb.addEventListener('click', function () {
+      var online = !(typeof navigator !== 'undefined' && navigator.onLine === false);
+      if (online) { loadArticle(true); }
+      else if (articleState.mode === 'article') { articleState.mode = 'review'; renderArticleView(); }
+      else { loadArticle(false); }
+    });
+    var gb = document.getElementById('btn-go-learn');
+    if (gb) gb.addEventListener('click', function () { showView('learn'); });
+  }
 
   /* ---------- 词库与进度 ---------- */
   function bank() { return WORDS[state.level] || []; }
@@ -135,6 +453,7 @@
     else if (name === 'quiz') renderQuizSetup();
     else if (name === 'wrong') renderWrong();
     else if (name === 'bank') renderBank('');
+    else if (name === 'article') renderArticle();
     window.scrollTo(0, 0);
   }
 
@@ -572,4 +891,11 @@
   applyTheme();
   syncLevelButtons();
   showView('today');
+  /* 联网初始化：先用内嵌词库渲染，再异步读缓存、检查上游更新（失败静默） */
+  try {
+    bankHashes.cet4 = fnv1a(JSON.stringify(WORDS.cet4 || []));
+    bankHashes.cet6 = fnv1a(JSON.stringify(WORDS.cet6 || []));
+  } catch (e) {}
+  loadCachedBanks();
+  checkUpstreamUpdates();
 })();
