@@ -1,10 +1,13 @@
-/* 我的四六级 — 单页应用，无外部依赖，进度存在 localStorage */
+/* 我的四六级 — 单页应用，无外部依赖，进度存在 localStorage
+   v1.1：蓝色主题、7 词分组学习引擎（认识 4 次 / 不认识 7 次）、
+   不认识详情页、有道近义词/短语/联想（联网获取 + IndexedDB 缓存）、
+   美式/英式发音（有道 dictvoice，缓存 + 每次出现自动播放） */
 (function () {
   'use strict';
 
   var WORDS = window.CET_WORDS || window.WORDS || { cet4: [], cet6: [] };
   var STORE_KEY = 'cetwords-v1';
-  var INTERVALS = [1, 3, 7]; // 认识后：1 天、3 天、7 天后复习
+  var INTERVALS = [1, 3, 7]; // 认识后：1 天、3 天、7 天后复习（跨日复习安排）
   var QUIZ_SIZE = 10;
 
   /* ---------- 小工具 ---------- */
@@ -75,7 +78,7 @@
   };
   var ARTICLE_BASE = 'https://waiting-for-rain.github.io/siliuji-kaoyan-danci/data/articles/';
   var IDB_NAME = 'cetvocab-db';
-  var IDB_VER = 1;
+  var IDB_VER = 2; // v2 新增 word_extras（近义词/短语/联想）、word_audio（发音缓存）
   var bankHashes = {};
 
   function toast(msg) {
@@ -83,7 +86,7 @@
     if (!t) {
       t = document.createElement('div');
       t.id = 'app-toast';
-      t.style.cssText = 'position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:#241f31;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:99;box-shadow:0 2px 10px rgba(0,0,0,.25);max-width:88vw;text-align:center;';
+      t.style.cssText = 'position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:#16283a;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:99;box-shadow:0 2px 10px rgba(0,0,0,.25);max-width:88vw;text-align:center;';
       document.body.appendChild(t);
     }
     t.textContent = msg;
@@ -98,7 +101,8 @@
     return (h >>> 0).toString(16);
   }
 
-  /* IndexedDB：词库缓存（banks）、文章缓存（articles）、元数据（meta） */
+  /* IndexedDB：词库缓存（banks）、文章缓存（articles）、元数据（meta）、
+     单词扩展（word_extras）、发音缓存（word_audio） */
   function idbReq(store, mode, run) {
     return new Promise(function (resolve, reject) {
       if (!('indexedDB' in window)) { reject(new Error('no indexedDB')); return; }
@@ -108,6 +112,8 @@
         if (!db.objectStoreNames.contains('banks')) db.createObjectStore('banks', { keyPath: 'level' });
         if (!db.objectStoreNames.contains('articles')) db.createObjectStore('articles', { keyPath: 'date' });
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('word_extras')) db.createObjectStore('word_extras', { keyPath: 'word' });
+        if (!db.objectStoreNames.contains('word_audio')) db.createObjectStore('word_audio', { keyPath: 'key' });
       };
       openReq.onsuccess = function () {
         var db = openReq.result;
@@ -386,6 +392,170 @@
     if (gb) gb.addEventListener('click', function () { showView('learn'); });
   }
 
+  /* ---------- 有道扩展：近义词 / 相关短语 / 单词联想（联网获取 + 缓存，绝不编造） ---------- */
+  var YOUDAO_JSONAPI = 'https://dict.youdao.com/jsonapi?q=';
+  var YOUDAO_DICTVOICE = 'https://dict.youdao.com/dictvoice?audio='; // type=1 英式，type=2 美式（有道 simple 字段自带 ukspeech/usspeech 证实）
+
+  function posKey(pos) { return String(pos || '').replace(/[^a-z]/gi, '').toLowerCase(); }
+  function posMatch(a, b) {
+    a = posKey(a); b = posKey(b);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    var va = (a === 'v' || a === 'vt' || a === 'vi');
+    var vb = (b === 'v' || b === 'vt' || b === 'vi');
+    return va && vb;
+  }
+  function sortSynonymsByPos(synonyms, wordPos) {
+    var match = [], rest = [];
+    synonyms.forEach(function (s) {
+      if (posMatch(s.pos, wordPos)) match.push(s); else rest.push(s);
+    });
+    return match.concat(rest);
+  }
+
+  /* 有道 jsonapi 原始结果 -> 应用内格式；字段缺失就留空，不编造 */
+  function parseYoudaoExtras(word, d) {
+    var ex = { word: word, source: 'web', synonyms: [], phrases: [], assoc: null, uk_ph: '', us_ph: '' };
+    if (!d || typeof d !== 'object') return ex;
+    try {
+      var synos = (d.syno && d.syno.synos) || [];
+      synos.forEach(function (entry) {
+        var s = entry && entry.syno;
+        if (!s) return;
+        var words = (s.ws || []).map(function (x) { return x && x.w; }).filter(function (x) { return !!x; });
+        if (!words.length) return;
+        ex.synonyms.push({ pos: s.pos || '', tran: s.tran || '', words: words.slice(0, 8) });
+      });
+    } catch (e) {}
+    try {
+      var phrs = (d.phrs && d.phrs.phrs) || [];
+      phrs.forEach(function (entry) {
+        var ph = entry && entry.phr;
+        if (!ph) return;
+        var head = ph.headword && ph.headword.l && ph.headword.l.i;
+        var tr = ph.trs && ph.trs[0] && ph.trs[0].tr && ph.trs[0].tr.l && ph.trs[0].tr.l.i;
+        if (!head) return;
+        ex.phrases.push({ phrase: head, trans: tr || '' });
+      });
+      ex.phrases = ex.phrases.slice(0, 8);
+    } catch (e) {}
+    try {
+      var hm = d.wordMnemonic && d.wordMnemonic.homophoneMnemonics && d.wordMnemonic.homophoneMnemonics[0];
+      if (hm && hm.story) {
+        ex.assoc = {
+          story: hm.story,
+          segments: (hm.segments || []).map(function (seg) {
+            return { letters: seg.letters || '', association: seg.association || '' };
+          }).filter(function (x) { return !!x.letters; })
+        };
+      }
+    } catch (e) {}
+    try {
+      var sw = d.simple && d.simple.word && d.simple.word[0];
+      if (sw) { ex.us_ph = sw.usphone || ''; ex.uk_ph = sw.ukphone || ''; }
+    } catch (e) {}
+    return ex;
+  }
+
+  /* 先读缓存；没缓存且有网就拉有道；拉不到就返回缓存或 null（留空，不编造） */
+  function fetchWordExtras(word) {
+    return idbGet('word_extras', word).then(function (cached) {
+      if (cached && cached.word) return cached;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+      return fetchWithTimeout(YOUDAO_JSONAPI + encodeURIComponent(word), 12000)
+        .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
+        .then(function (d) {
+          var ex = parseYoudaoExtras(word, d);
+          ex.fetchedAt = Date.now();
+          idbPut('word_extras', ex);
+          return ex;
+        })
+        .catch(function () { return (cached && cached.word) ? cached : null; });
+    });
+  }
+
+  /* ---------- 发音：美式 / 英式（有道 dictvoice 真人录音，缓存 + 自动播放） ---------- */
+  var audioCur = null;
+  function stopAudio() {
+    try {
+      if (audioCur) { audioCur.pause(); audioCur.removeAttribute('src'); audioCur.load(); }
+    } catch (e) {}
+    audioCur = null;
+  }
+  function audioUrl(word, type) {
+    return YOUDAO_DICTVOICE + encodeURIComponent(word) + '&type=' + type;
+  }
+  function getAudioBlob(word, type) {
+    var key = word + ':' + (type === 1 ? 'uk' : 'us');
+    return idbGet('word_audio', key).then(function (cached) {
+      if (cached && cached.blob && cached.blob.size) return cached.blob;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+      return fetchWithTimeout(audioUrl(word, type), 15000)
+        .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.blob(); })
+        .then(function (blob) {
+          if (!blob || !blob.size) throw new Error('empty audio');
+          idbPut('word_audio', { key: key, word: word, type: type, blob: blob, fetchedAt: Date.now() });
+          return blob;
+        })
+        .catch(function () { return (cached && cached.blob) ? cached.blob : null; });
+    });
+  }
+  function playBlob(blob) {
+    return new Promise(function (resolve) {
+      if (!blob) { resolve(false); return; }
+      var url;
+      try { url = URL.createObjectURL(blob); } catch (e) { resolve(false); return; }
+      var a;
+      try { a = new Audio(); } catch (e) { try { URL.revokeObjectURL(url); } catch (_) {} resolve(false); return; }
+      stopAudio();
+      audioCur = a;
+      a.src = url;
+      var done = false;
+      var timer = setTimeout(function () { try { a.pause(); } catch (e) {} fin(false); }, 12000);
+      function fin(ok) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        if (audioCur === a) audioCur = null;
+        resolve(ok);
+      }
+      a.onended = function () { fin(true); };
+      a.onerror = function () { fin(false); };
+      var pr = null;
+      try { pr = a.play(); } catch (e) { fin(false); return; }
+      if (pr && pr.catch) pr.catch(function () { fin(false); });
+    });
+  }
+  /* 设备语音兜底：录音拉不到且无缓存时才用，不编造内容 */
+  function speakFallback(word, lang) {
+    return new Promise(function (resolve) {
+      try {
+        if (!('speechSynthesis' in window) || !window.speechSynthesis) { resolve(false); return; }
+        var u = new SpeechSynthesisUtterance(word);
+        u.lang = lang;
+        var done = false;
+        var timer = setTimeout(function () { if (!done) { done = true; resolve(false); } }, 6000);
+        u.onend = function () { if (!done) { done = true; clearTimeout(timer); resolve(true); } };
+        u.onerror = function () { if (!done) { done = true; clearTimeout(timer); resolve(false); } };
+        window.speechSynthesis.speak(u);
+      } catch (e) { resolve(false); }
+    });
+  }
+  function playAccent(word, type) {
+    return getAudioBlob(word, type).then(function (blob) {
+      if (blob) return playBlob(blob);
+      return speakFallback(word, type === 1 ? 'en-GB' : 'en-US');
+    }).catch(function () { return false; });
+  }
+  /* 每次出现自动播放：先美式，后英式 */
+  function playWordAudio(word) {
+    return playAccent(word, 2).then(function () { return playAccent(word, 1); }).catch(function () {});
+  }
+  function playSingleAccent(word, type) {
+    playAccent(word, type).catch(function () {});
+  }
+
   /* ---------- 词库与进度 ---------- */
   function bank() { return WORDS[state.level] || []; }
   function bankOf(level) { return WORDS[level] || []; }
@@ -490,14 +660,16 @@
         '<div class="bar" style="height:' + h + 'px"></div>' +
         '<span class="bar-lab">' + esc(s.label) + '</span></div>';
     }).join('');
+    function pct(a, b) { return b > 0 ? Math.min(100, Math.round(a / b * 100)) : 0; }
+    var lc = learnedCount(), total = bank().length;
     app.innerHTML =
       '<h2>' + esc(t) + ' · ' + levelName() + ' · 今日</h2>' +
-      '<div class="stat-grid">' +
-        '<div class="stat"><div class="num">' + rec.newDone + ' / ' + state.targets.newWords + '</div><div class="label">今日新词</div></div>' +
-        '<div class="stat"><div class="num">' + rec.reviewDone + ' / ' + state.targets.review + '</div><div class="label">今日复习</div></div>' +
-        '<div class="stat"><div class="num">' + streak() + ' 天</div><div class="label">连续打卡</div></div>' +
-        '<div class="stat"><div class="num">' + learnedCount() + ' / ' + bank().length + '</div><div class="label">已学单词（本级）</div></div>' +
-      '</div>' +
+      '<div class="card stat-trio"><div class="trio">' +
+        '<div class="trio-item"><div class="num">' + rec.newDone + ' / ' + state.targets.newWords + '</div><div class="label">今日单词</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(rec.newDone, state.targets.newWords) + '%"></div></div></div>' +
+        '<div class="trio-item"><div class="num">' + rec.reviewDone + ' / ' + state.targets.review + '</div><div class="label">今日复习</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(rec.reviewDone, state.targets.review) + '%"></div></div></div>' +
+        '<div class="trio-item"><div class="num">' + lc + ' / ' + total + '</div><div class="label">已学单词</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(lc, total) + '%"></div></div></div>' +
+      '</div></div>' +
+      '<div class="streak-banner">连续打卡 <b>' + streak() + ' 天</b></div>' +
       '<div class="card"><h3 style="margin-top:0">最近 7 天（新词 + 复习）</h3><div class="bars">' + bars + '</div></div>' +
       '<div class="card">' +
         '<button class="btn block" id="btn-start-new">开始背新词（' + nw.length + ' 个）</button>' +
@@ -525,18 +697,49 @@
     });
   }
 
-  /* ---------- 背词 ---------- */
-  var learn = null; // { mode, list, idx, flipped, doneNew, doneReview }
+  /* ---------- 背词：7 词分组学习引擎 ----------
+     规则：
+     - 开始背词时单词随机出现；每 7 个词一组轮换。
+     - 点「认识」：该词之后再出现 4 次才达标；点「不认识」：之后再出现 7 次（N = n + 3，n = 4），
+       中途再点不认识就重新计 7 次。重复次数从点击之后算，不含第一次出现。
+     - 一组里有 2 个词达标后，下一组随机 2 个词并入本组并固定在组里；本组词全部达标后进入下一组。 */
+  var KNOW_REPEAT = 4;
+  var UNKNOWN_REPEAT = 7; // N = n + 3
+  var GROUP_SIZE = 7;
+  var PULL_AFTER_DONE = 2;
+  var PULL_COUNT = 2;
+  var session = null; // { mode, list, groups, groupIdx, active, pulled, map, current, prevWord, doneNew, doneReview, total }
+
+  function sessionState(word) {
+    if (!session.map[word]) session.map[word] = { appear: 0, target: null, marked: null, done: false, stageDone: false, wrongCounted: false };
+    return session.map[word];
+  }
+  function isWordDone(word) {
+    var s = session.map[word];
+    return !!(s && s.target != null && s.appear >= s.target);
+  }
+  function pullFromNextGroups(n) {
+    var out = [];
+    for (var gi = session.groupIdx + 1; gi < session.groups.length && out.length < n; gi++) {
+      var g = session.groups[gi];
+      while (g.length && out.length < n) {
+        var idx = Math.floor(Math.random() * g.length);
+        out.push(g.splice(idx, 1)[0]);
+      }
+    }
+    return out;
+  }
+
   function renderLearnHome() {
     var nw = newWordsToday();
     var dw = dueWords();
     app.innerHTML =
       '<h2>背词 · ' + levelName() + '</h2>' +
-      '<div class="card"><p>新词按词库顺序每天取 ' + state.targets.newWords + ' 个；复习按 1 / 3 / 7 天间隔安排。</p>' +
+      '<div class="card"><p>单词随机出现，每 7 个一组轮换；认识的词之后再出现 4 次，不认识的词之后再出现 7 次才达标。跨日复习按 1 / 3 / 7 天间隔安排。</p>' +
       '<button class="btn block" id="btn-l-new">背新词（' + nw.length + ' 个）</button>' +
       '<button class="btn secondary block" id="btn-l-review">复习到期词（' + dw.length + ' 个）</button></div>' +
       '<div class="card"><h3 style="margin-top:0">怎么用</h3>' +
-      '<p class="muted">点卡片翻面看释义；认识就点「认识」，不认识就点「不认识」，答错的词会自动进错题本。</p></div>';
+      '<p class="muted">单词出现时会自动读发音（先美式后英式）；点卡片翻面看释义；认识就点「认识」，不认识会跳到单词详情页，点「下一个」继续；答错的词会自动进错题本。</p></div>';
     document.getElementById('btn-l-new').addEventListener('click', function () { startLearn('new'); });
     document.getElementById('btn-l-review').addEventListener('click', function () { startLearn('review'); });
   }
@@ -550,22 +753,73 @@
       document.getElementById('btn-back-today').addEventListener('click', function () { showView('today'); });
       return;
     }
-    learn = { mode: mode, list: list, idx: 0, flipped: false, doneNew: 0, doneReview: 0 };
+    var shuffled = shuffle(list);
+    var groups = [];
+    for (var i = 0; i < shuffled.length; i += GROUP_SIZE) groups.push(shuffled.slice(i, i + GROUP_SIZE));
+    session = {
+      mode: mode, list: shuffled, groups: groups, groupIdx: 0,
+      active: groups[0].slice(), pulled: false, map: {},
+      current: null, prevWord: null, doneNew: 0, doneReview: 0, total: shuffled.length
+    };
+    nextLearnCard();
+  }
+
+  function nextLearnCard() {
+    if (!session) return;
+    // 本组全部达标（或本组已空）→ 进入下一组（剩余未被抽走的词），没有下一组就结束
+    while (true) {
+      var groupFinished = session.active.length === 0 ||
+        session.active.every(function (w) { return isWordDone(w.word); });
+      if (!groupFinished) break;
+      session.groupIdx += 1;
+      if (session.groupIdx >= session.groups.length) { renderLearnDone(); return; }
+      var prevActive = session.active;
+      session.active = session.groups[session.groupIdx].filter(function (w) {
+        return !prevActive.some(function (a) { return a.word === w.word; });
+      });
+      session.pulled = false;
+    }
+    if (!session.active.length) { renderLearnDone(); return; }
+    // 组内 2 个词达标后，从下一组随机抽 2 个词并入本组（固定在本组）
+    var doneCount = session.active.filter(function (w) { return isWordDone(w.word); }).length;
+    if (doneCount >= PULL_AFTER_DONE && !session.pulled) {
+      session.pulled = true;
+      var pulled = pullFromNextGroups(PULL_COUNT);
+      pulled.forEach(function (w) { session.active.push(w); });
+    }
+    // 在未达标的词里随机挑一个（尽量不和上一个相同）
+    var pool = session.active.filter(function (w) { return !isWordDone(w.word); });
+    if (!pool.length) { renderLearnDone(); return; }
+    var candidates = pool.length > 1 ? pool.filter(function (w) { return w.word !== session.prevWord; }) : pool;
+    var w = candidates[Math.floor(Math.random() * candidates.length)];
+    session.current = w;
+    session.prevWord = w.word;
+    sessionState(w.word).appear += 1;
     renderLearnCard();
   }
 
   function renderLearnCard() {
-    if (learn.idx >= learn.list.length) { renderLearnDone(); return; }
-    var w = learn.list[learn.idx];
-    var title = learn.mode === 'new' ? '背新词' : learn.mode === 'wrong' ? '复习错词' : '复习';
+    var w = session.current;
+    if (!w) { renderLearnDone(); return; }
+    var s = sessionState(w.word);
+    var title = session.mode === 'new' ? '背新词' : session.mode === 'wrong' ? '复习错词' : '复习';
+    var doneInGroup = session.active.filter(function (x) { return isWordDone(x.word); }).length;
+    var remain = (s.target == null) ? null : Math.max(0, s.target - s.appear);
+    var remainText = remain == null ? '首次出现' : (remain === 0 ? '答完这次就达标' : '还需出现 ' + remain + ' 次才达标');
     app.innerHTML =
       '<h2>' + title + ' · ' + levelName() + '</h2>' +
-      '<div class="progress-line">第 ' + (learn.idx + 1) + ' / ' + learn.list.length + ' 张</div>' +
+      '<div class="progress-line">第 ' + (session.groupIdx + 1) + ' 组 · 本组已达标 ' + doneInGroup + ' / ' + session.active.length +
+      ' · 共 ' + session.total + ' 个词</div>' +
       '<div class="flashcard" id="card">' +
         '<div class="front">' +
           '<div class="word">' + esc(w.word) + '</div>' +
           '<div class="phonetic">' + esc(w.phonetic) + '</div>' +
+          '<div class="audio-row">' +
+            '<button class="audio-btn" id="btn-audio-us" type="button">▶ 美式</button>' +
+            '<button class="audio-btn" id="btn-audio-uk" type="button">▶ 英式</button>' +
+          '</div>' +
           '<div class="hint">点卡片看释义</div>' +
+          '<div><span class="remain-tag">' + remainText + '</span></div>' +
         '</div>' +
         '<div class="back" style="display:none">' +
           '<div><span class="pos">' + esc(w.pos) + '</span></div>' +
@@ -581,65 +835,173 @@
       '<button class="btn ghost block" id="btn-quit-learn">退出本组</button>';
     var card = document.getElementById('card');
     card.addEventListener('click', function () {
-      learn.flipped = !learn.flipped;
-      $('.front', card).style.display = learn.flipped ? 'none' : '';
-      $('.back', card).style.display = learn.flipped ? '' : 'none';
-      $('.hint', card).style.display = learn.flipped ? 'none' : '';
+      var flipped = $('.back', card).style.display !== 'none';
+      $('.front', card).style.display = flipped ? '' : 'none';
+      $('.back', card).style.display = flipped ? 'none' : '';
+    });
+    document.getElementById('btn-audio-us').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      playSingleAccent(w.word, 2);
+    });
+    document.getElementById('btn-audio-uk').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      playSingleAccent(w.word, 1);
     });
     document.getElementById('btn-known').addEventListener('click', function () { answerLearn(true); });
     document.getElementById('btn-unknown').addEventListener('click', function () { answerLearn(false); });
     document.getElementById('btn-quit-learn').addEventListener('click', function () { renderLearnDone(); });
+    // 每次出现自动播放发音：先美式，后英式
+    playWordAudio(w.word);
   }
 
   function answerLearn(known) {
-    var w = learn.list[learn.idx];
+    var w = session.current;
+    if (!w) return;
+    var s = sessionState(w.word);
     var p = prog(w.word);
     var t = todayStr();
     var isNew = !p.seen;
     if (isNew) p.seen = true;
     if (known) {
-      if (p.stage < 2) {
-        p.stage += 1;
-        p.next = addDays(t, INTERVALS[p.stage - 1]);
-      } else if (p.stage === 2) {
-        p.stage = 3;
-        p.next = addDays(t, INTERVALS[2]);
-      } else {
-        p.mastered = true;
-        p.next = '';
+      // 跨日进阶（1/3/7 天）：每轮每个词只进一阶
+      if (!s.stageDone) {
+        if (p.stage < 2) {
+          p.stage += 1;
+          p.next = addDays(t, INTERVALS[p.stage - 1]);
+        } else if (p.stage === 2) {
+          p.stage = 3;
+          p.next = addDays(t, INTERVALS[2]);
+        } else {
+          p.mastered = true;
+          p.next = '';
+        }
+        s.stageDone = true;
       }
+      // 认识：之后再出现 4 次；不延长已定的达标线
+      var t4 = s.appear + KNOW_REPEAT;
+      if (s.target == null || s.target > t4) s.target = t4;
+      s.marked = 'known';
     } else {
+      if (!s.wrongCounted) { p.wrong += 1; s.wrongCounted = true; }
       p.stage = 0;
       p.next = t;
-      p.wrong += 1;
+      // 不认识：之后再出现 7 次；中途再点不认识就重新计 7 次
+      s.target = s.appear + UNKNOWN_REPEAT;
+      s.marked = 'unknown';
     }
     // 当日计数：每个词每天只计一次
     if (p.lastDone !== t) {
       p.lastDone = t;
       var rec = dayRec(t);
-      if (isNew) { rec.newDone += 1; learn.doneNew += 1; }
-      else { rec.reviewDone += 1; learn.doneReview += 1; }
+      if (isNew) { rec.newDone += 1; session.doneNew += 1; }
+      else { rec.reviewDone += 1; session.doneReview += 1; }
     }
     save();
-    learn.idx += 1;
-    learn.flipped = false;
-    renderLearnCard();
+    if (s.appear >= s.target) s.done = true;
+    if (known) {
+      nextLearnCard();
+    } else {
+      renderWordDetail(w, true);
+    }
   }
 
   function renderLearnDone() {
-    var total = learn ? learn.list.length : 0;
-    var done = learn ? learn.idx : 0;
+    var total = session ? session.total : 0;
+    var done = 0;
+    if (session) {
+      done = session.list.filter(function (w) {
+        var s = session.map[w.word];
+        return s && s.done;
+      }).length;
+    }
     app.innerHTML =
       '<h2>背词完成</h2>' +
       '<div class="card"><p class="result-big">' + done + ' / ' + total + '</p>' +
       '<p class="muted" style="text-align:center">本组完成 ' + done + ' 个' +
-      (learn ? '（新学 ' + learn.doneNew + '，复习 ' + learn.doneReview + '）' : '') + '</p>' +
+      (session ? '（新学 ' + session.doneNew + '，复习 ' + session.doneReview + '）' : '') + '</p>' +
       '<button class="btn block" id="btn-again">再背一组</button>' +
       '<button class="btn secondary block" id="btn-to-quiz">去刷题</button>' +
       '<button class="btn ghost block" id="btn-to-today">回今日页</button></div>';
+    session = null;
     document.getElementById('btn-again').addEventListener('click', function () { renderLearnHome(); });
     document.getElementById('btn-to-quiz').addEventListener('click', function () { showView('quiz'); });
     document.getElementById('btn-to-today').addEventListener('click', function () { showView('today'); });
+  }
+
+  /* ---------- 单词详情页（点「不认识」后进入，点「下一个」才继续） ---------- */
+  function renderWordDetail(w, fromLearn) {
+    var html =
+      '<h2>单词详情</h2>' +
+      '<div class="card">' +
+        '<div class="detail-word">' + esc(w.word) + '</div>' +
+        '<div class="detail-ph">' + esc(w.phonetic) + '</div>' +
+        '<div class="audio-row">' +
+          '<button class="audio-btn" id="btn-d-audio-us" type="button">▶ 美式</button>' +
+          '<button class="audio-btn" id="btn-d-audio-uk" type="button">▶ 英式</button>' +
+        '</div>' +
+        '<div class="detail-sec"><h3>释义</h3>' +
+          '<div><span class="pos">' + esc(w.pos) + '</span> <b>' + esc(w.meaning) + '</b></div></div>' +
+        '<div class="detail-sec"><h3>例句</h3>' +
+          (w.example
+            ? '<div class="ex">' + esc(w.example) + '</div><div class="ex-cn">' + esc(w.example_cn) + '</div>'
+            : '<p class="muted">暂无例句。</p>') +
+        '</div>' +
+        '<div class="detail-sec" id="sec-assoc"><h3>单词联想</h3><p class="muted">正在联网获取…</p></div>' +
+        '<div class="detail-sec" id="sec-syno"><h3>近义词</h3><p class="muted">正在联网获取…</p></div>' +
+        '<div class="detail-sec" id="sec-phrase"><h3>相关短语</h3><p class="muted">正在联网获取…</p></div>' +
+      '</div>' +
+      (fromLearn
+        ? '<button class="btn block detail-next" id="btn-detail-next">下一个</button>'
+        : '<button class="btn secondary block" id="btn-detail-back">返回</button>');
+    app.innerHTML = html;
+    document.getElementById('btn-d-audio-us').addEventListener('click', function () { playSingleAccent(w.word, 2); });
+    document.getElementById('btn-d-audio-uk').addEventListener('click', function () { playSingleAccent(w.word, 1); });
+    if (fromLearn) {
+      document.getElementById('btn-detail-next').addEventListener('click', function () { nextLearnCard(); });
+    } else {
+      document.getElementById('btn-detail-back').addEventListener('click', function () { showView('bank'); });
+    }
+    // 详情页每次打开自动播放发音：先美式，后英式
+    playWordAudio(w.word);
+    // 联网获取近义词 / 短语 / 联想（有缓存用缓存，没网或拉不到就留空，绝不编造）
+    fetchWordExtras(w.word).then(function (ex) {
+      var assocEl = document.getElementById('sec-assoc');
+      var synoEl = document.getElementById('sec-syno');
+      var phraseEl = document.getElementById('sec-phrase');
+      if (!assocEl || !synoEl || !phraseEl) return; // 用户已离开详情页
+      if (!ex) {
+        assocEl.innerHTML = '<h3>单词联想</h3><p class="muted">暂无（离线且无缓存）。</p>';
+        synoEl.innerHTML = '<h3>近义词</h3><p class="muted">暂无（离线且无缓存）。</p>';
+        phraseEl.innerHTML = '<h3>相关短语</h3><p class="muted">暂无（离线且无缓存）。</p>';
+        return;
+      }
+      if (ex.assoc && ex.assoc.story) {
+        var segs = (ex.assoc.segments || []).map(function (seg) {
+          return '<span class="seg-chip">' + esc(seg.letters) + ' · ' + esc(seg.association) + '</span>';
+        }).join('');
+        assocEl.innerHTML = '<h3>单词联想</h3><div class="assoc-box"><p style="margin:0">' + esc(ex.assoc.story) + '</p>' +
+          (segs ? '<div style="margin-top:8px">' + segs + '</div>' : '') + '</div>';
+      } else {
+        assocEl.innerHTML = '<h3>单词联想</h3><p class="muted">暂无。</p>';
+      }
+      var syns = sortSynonymsByPos(ex.synonyms || [], w.pos);
+      if (syns.length) {
+        synoEl.innerHTML = '<h3>近义词</h3>' + syns.map(function (g) {
+          var words = g.words.map(function (x) { return '<span class="syno-word">' + esc(x) + '</span>'; }).join('');
+          return '<div class="syno-group"><span class="syno-pos">' + esc(g.pos) + '</span>' +
+            (g.tran ? '<span class="muted">' + esc(g.tran) + '</span>' : '') + '<div>' + words + '</div></div>';
+        }).join('');
+      } else {
+        synoEl.innerHTML = '<h3>近义词</h3><p class="muted">暂无。</p>';
+      }
+      if ((ex.phrases || []).length) {
+        phraseEl.innerHTML = '<h3>相关短语</h3>' + ex.phrases.map(function (p) {
+          return '<div class="phrase-row"><span>' + esc(p.phrase) + '</span><span class="ph-tr">' + esc(p.trans) + '</span></div>';
+        }).join('');
+      } else {
+        phraseEl.innerHTML = '<h3>相关短语</h3><p class="muted">暂无。</p>';
+      }
+    }).catch(function () { /* 静默：保留“正在联网获取…”或留空，不编造 */ });
   }
 
   /* ---------- 刷题 ---------- */
@@ -660,7 +1022,7 @@
         '<button class="chip" data-type="en2cn" type="button">看英选中</button>' +
         '<button class="chip" data-type="cn2en" type="button">看中选英</button>' +
       '</div>' +
-      '<p class="muted">每轮 10 题，答错自动进错题本；范围词不足 10 个时，会从词库里补充。</p>' +
+      '<p class="muted">每轮 10 题，答错自动进错题本；范围词不足 10 个时，会从词库里补充。看英选中的题出现时会自动读发音。</p>' +
       '<button class="btn block" id="btn-start-quiz">开始刷题</button></div>';
     var scope = 'today', type = 'mixed';
     $all('#scope-row .chip').forEach(function (c) {
@@ -732,6 +1094,12 @@
       '<div class="progress-line">第 ' + (quiz.idx + 1) + ' / ' + quiz.questions.length + ' 题 · 答对 ' + quiz.correct + '</div>' +
       '<div class="card"><div class="q-type">' + typeLabel + '</div>' +
       '<div class="q-stem">' + esc(q.stem) + '</div>' +
+      (q.type === 'en2cn'
+        ? '<div class="audio-row">' +
+          '<button class="audio-btn" id="btn-q-audio-us" type="button">▶ 美式</button>' +
+          '<button class="audio-btn" id="btn-q-audio-uk" type="button">▶ 英式</button>' +
+          '</div>'
+        : '') +
       '<div id="opts">' + opts + '</div>' +
       '<div id="q-feedback" class="muted" style="display:none"></div>' +
       '<button class="btn block" id="btn-next-q" style="display:none">下一题</button></div>';
@@ -743,6 +1111,12 @@
       if (quiz.idx >= quiz.questions.length) renderQuizResult();
       else renderQuestion();
     });
+    if (q.type === 'en2cn') {
+      document.getElementById('btn-q-audio-us').addEventListener('click', function () { playSingleAccent(q.word.word, 2); });
+      document.getElementById('btn-q-audio-uk').addEventListener('click', function () { playSingleAccent(q.word.word, 1); });
+      // 看英选中的题每次出现自动播放发音：先美式，后英式（看中选英不播，避免泄露答案）
+      playWordAudio(q.word.word);
+    }
   }
 
   function answerQuiz(btn) {
@@ -898,4 +1272,13 @@
   } catch (e) {}
   loadCachedBanks();
   checkUpstreamUpdates();
+
+  /* 测试钩子（不影响界面） */
+  try {
+    window.__cetTest = {
+      getSession: function () { return session; },
+      getState: function () { return state; },
+      WORDS: WORDS
+    };
+  } catch (e) {}
 })();
