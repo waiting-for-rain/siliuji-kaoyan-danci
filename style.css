@@ -597,6 +597,11 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
   font-size: 16px;
 }
 .search-wrap input[type="search"] { padding-left: 38px; }
+/* 今日页顶部查词（v1.17）：搜索框替代日期标题行，结果在框下方展开 */
+.today-dict-card { padding: 12px; }
+#today-dict-results:empty { display: none; }
+#today-dict-results { margin-top: 10px; }
+#today-dict-results .card.empty { margin: 0; }
 
 /* 7 天统计柱状图 */
 .bars { display: flex; align-items: flex-end; gap: 8px; height: 96px; padding-top: 18px; }

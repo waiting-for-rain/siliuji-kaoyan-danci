@@ -72,7 +72,7 @@
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var UNFAMILIAR_CLEAR = 2; // 生疏移出：复习语境连续答对 2 次
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.16';
+  var APP_VERSION = '1.17';
   var DICT_WORD_COUNT = 36556; // 英汉词典（data/dict.js，ECDICT 裁剪）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -478,21 +478,133 @@
     }
     return null;
   }
+  /* 词形还原候选（v1.17）：exciting/studies/running/children 这类变形先还原
+     到原形再查。返回候选数组，原词在最前、去重；规则只生成候选，
+     是否命中由词库/词典里有没有该词决定，生成错了也不会显示错释义。 */
+  var IRREGULAR_LEMMA = {
+    went: 'go', gone: 'go', children: 'child', men: 'man', women: 'woman',
+    feet: 'foot', teeth: 'tooth', mice: 'mouse', geese: 'goose',
+    better: 'good', best: 'good', worse: 'bad', worst: 'bad',
+    was: 'be', were: 'be', been: 'be', has: 'have', had: 'have',
+    does: 'do', did: 'do', done: 'do', said: 'say', took: 'take', taken: 'take',
+    saw: 'see', seen: 'see', came: 'come', gave: 'give', given: 'give',
+    found: 'find', thought: 'think', brought: 'bring', bought: 'buy',
+    taught: 'teach', caught: 'catch', left: 'leave', felt: 'feel',
+    kept: 'keep', slept: 'sleep', met: 'meet', sat: 'sit', stood: 'stand',
+    understood: 'understand', wrote: 'write', written: 'write',
+    spoke: 'speak', spoken: 'speak', broke: 'break', broken: 'break',
+    chose: 'choose', chosen: 'choose', drove: 'drive', driven: 'drive',
+    ate: 'eat', eaten: 'eat', fell: 'fall', grew: 'grow', grown: 'grow',
+    knew: 'know', known: 'know', threw: 'throw', thrown: 'throw',
+    wore: 'wear', worn: 'wear', began: 'begin', begun: 'begin',
+    drank: 'drink', drunk: 'drink', sang: 'sing', sung: 'sing',
+    swam: 'swim', ran: 'run', won: 'win', lost: 'lose', paid: 'pay',
+    sent: 'send', built: 'build', spent: 'spend', heard: 'hear',
+    held: 'hold', told: 'tell', became: 'become', forgot: 'forget',
+    forgotten: 'forget', got: 'get', gotten: 'get', made: 'make',
+    lives: 'life', wives: 'wife', knives: 'knife', leaves: 'leaf',
+    wolves: 'wolf', halves: 'half', selves: 'self', loaves: 'loaf'
+  };
+  function lemmaCandidates(word) {
+    var w = String(word || '').toLowerCase().replace(/'s$/, '').replace(/'$/, '');
+    var out = [], seen = {};
+    function add(c) {
+      if (c && c.length >= 2 && !seen[c]) { seen[c] = 1; out.push(c); }
+    }
+    function undouble(s) {
+      return /([bcdfghjklmnpqrstvwxz])\1$/.test(s) ? s.slice(0, -1) : null;
+    }
+    add(w);
+    if (IRREGULAR_LEMMA[w]) add(IRREGULAR_LEMMA[w]);
+    if (/ying$/.test(w)) add(w.slice(0, -4) + 'ie');            // lying -> lie
+    if (/ies$/.test(w)) add(w.slice(0, -3) + 'y');              // studies -> study
+    if (/ied$/.test(w)) add(w.slice(0, -3) + 'y');              // studied -> study
+    if (/ier$/.test(w)) add(w.slice(0, -3) + 'y');              // happier -> happy
+    if (/iest$/.test(w)) add(w.slice(0, -4) + 'y');             // happiest -> happy
+    if (/ily$/.test(w)) add(w.slice(0, -3) + 'y');              // happily -> happy
+    if (/ing$/.test(w)) {
+      var stem = w.slice(0, -3);
+      add(stem + 'e');                                          // exciting -> excite
+      add(undouble(stem));                                      // running -> run
+      add(stem);                                                // reading -> read
+    }
+    if (/ed$/.test(w)) {
+      add(w.slice(0, -1));                                      // loved -> love
+      add(undouble(w.slice(0, -2)));                            // stopped -> stop
+      add(w.slice(0, -2));                                      // played -> play
+    }
+    if (/ves$/.test(w)) { add(w.slice(0, -3) + 'f'); add(w.slice(0, -3) + 'fe'); }
+    if (/es$/.test(w)) add(w.slice(0, -2));                     // watches -> watch, goes -> go
+    if (/s$/.test(w) && !/ss$/.test(w)) add(w.slice(0, -1));    // cats -> cat
+    if (/est$/.test(w)) { add(undouble(w.slice(0, -3))); add(w.slice(0, -3)); add(w.slice(0, -3) + 'e'); }
+    if (/er$/.test(w)) { add(undouble(w.slice(0, -2))); add(w.slice(0, -2)); add(w.slice(0, -2) + 'e'); }
+    if (/ly$/.test(w)) add(w.slice(0, -2));                     // quickly -> quick
+    if (/iness$/.test(w)) add(w.slice(0, -5) + 'y');            // happiness -> happy
+    if (/ness$/.test(w)) add(w.slice(0, -4));                   // kindness -> kind
+    return out;
+  }
+  /* 英汉词典精确查词（二分查找，词典未加载时返回 null） */
+  function dictExact(word) {
+    if (!dictEntries) return null;
+    var lo = 0, hi = dictEntries.length;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (dictEntries[mid][0] < word) lo = mid + 1; else hi = mid;
+    }
+    return (lo < dictEntries.length && dictEntries[lo][0] === word) ? dictEntries[lo] : null;
+  }
+  /* 短文点词查释义（v1.17）：按候选顺序（原词 -> 还原原形）逐个在四库与
+     英汉词典里找，先命中先用；命中条目没音标时再从其余候选补音标。
+     词典还没加载时返回 null，由调用方懒加载后重试。 */
+  function lookupArticleWord(word) {
+    var cands = lemmaCandidates(word);
+    var hit = null;
+    for (var i = 0; i < cands.length && !hit; i++) {
+      var bankEntry = findWordEntry(cands[i]);
+      if (bankEntry) {
+        hit = { phonetic: bankEntry.phonetic || '', pos: bankEntry.pos || '', meaning: bankEntry.meaning || '' };
+        break;
+      }
+      var dictEntry = dictExact(cands[i]);
+      if (dictEntry) {
+        hit = { phonetic: dictEntry[1] || '', pos: '', meaning: dictEntry[2] || '' };
+        break;
+      }
+    }
+    if (hit && !hit.phonetic) {
+      for (var j = 0; j < cands.length; j++) {
+        var b2 = findWordEntry(cands[j]);
+        if (b2 && b2.phonetic) { hit.phonetic = b2.phonetic; break; }
+        var d2 = dictExact(cands[j]);
+        if (d2 && d2[1]) { hit.phonetic = d2[1]; break; }
+      }
+    }
+    return hit;
+  }
   /* 点短文里的词 -> 当前页小弹窗（v1.15）：只有发音和释义，其他都不要；
-     不跳转、不重渲染文章，关弹窗后文章与滚动位置原样保留。 */
+     不跳转、不重渲染文章，关弹窗后文章与滚动位置原样保留。
+     v1.17：四库查不到的词回退英汉词典（含词形还原）显示释义，
+     不再轻易出现「暂无释义」；词典未加载时先弹卡片、加载完原地补释义。 */
   var articleWordOpen = false;
+  var articleWordToken = 0;
   function closeArticleWord() {
     var m = document.getElementById('article-word-modal');
     if (m && m.parentNode) m.parentNode.removeChild(m);
     articleWordOpen = false;
+    articleWordToken += 1;
     stopAudio();
   }
   function openArticleWord(word) {
-    var entry = findWordEntry(word) || {
-      word: String(word || '').toLowerCase(), phonetic: '', pos: '',
-      meaning: '这个词不在四级 / 六级词库里，暂无释义，可以听发音。', example: '', example_cn: ''
+    var title = String(word || '').toLowerCase();
+    var hit = lookupArticleWord(word);
+    var entry = hit ? {
+      word: title, phonetic: hit.phonetic, pos: hit.pos, meaning: hit.meaning
+    } : {
+      word: title, phonetic: '', pos: '',
+      meaning: dictEntries ? '这个词不在四级 / 六级词库里，暂无释义，可以听发音。' : '正在查词典…'
     };
     closeArticleWord();
+    var token = articleWordToken;
     var overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.id = 'article-word-modal';
@@ -500,12 +612,12 @@
       '<div class="modal-card article-word-card" role="dialog" aria-modal="true" aria-label="' + esc(entry.word) + ' 的发音和释义">' +
       '<button class="article-word-close" id="btn-aw-close" type="button" aria-label="关闭">✕</button>' +
       '<div class="article-word-title">' + esc(entry.word) + '</div>' +
-      (entry.phonetic ? '<div class="article-word-ph">' + esc(entry.phonetic) + '</div>' : '') +
+      '<div class="article-word-ph" id="aw-ph"' + (entry.phonetic ? '' : ' style="display:none"') + '>' + esc(entry.phonetic || '') + '</div>' +
       '<div class="article-word-audio">' +
         '<button class="audio-btn" id="btn-aw-audio-us" type="button">▶ 美式</button>' +
         '<button class="audio-btn" id="btn-aw-audio-uk" type="button">▶ 英式</button>' +
       '</div>' +
-      '<p class="article-word-meaning">' + esc((entry.pos ? entry.pos + ' ' : '') + (entry.meaning || '')) + '</p>' +
+      '<p class="article-word-meaning" id="aw-meaning">' + esc((entry.pos ? entry.pos + ' ' : '') + (entry.meaning || '')).replace(/\n/g, '<br>') + '</p>' +
       '</div>';
     document.body.appendChild(overlay);
     articleWordOpen = true;
@@ -514,6 +626,26 @@
     document.getElementById('btn-aw-audio-us').addEventListener('click', function () { playSingleAccent(entry.word, 2); });
     document.getElementById('btn-aw-audio-uk').addEventListener('click', function () { playSingleAccent(entry.word, 1); });
     playWordAudio(entry.word);
+    if (!hit && !dictEntries) {
+      // 词典还没加载：懒加载后原地补释义（弹窗已关或已换词则不补）
+      loadDict().then(function () {
+        if (!articleWordOpen || token !== articleWordToken) return;
+        var retry = lookupArticleWord(word);
+        var phEl = document.getElementById('aw-ph');
+        var meaningEl = document.getElementById('aw-meaning');
+        if (!meaningEl) return;
+        if (retry) {
+          if (phEl && retry.phonetic) { phEl.textContent = retry.phonetic; phEl.style.display = ''; }
+          meaningEl.innerHTML = esc((retry.pos ? retry.pos + ' ' : '') + (retry.meaning || '')).replace(/\n/g, '<br>');
+        } else {
+          meaningEl.textContent = '这个词不在四级 / 六级词库里，暂无释义，可以听发音。';
+        }
+      }).catch(function () {
+        if (!articleWordOpen || token !== articleWordToken) return;
+        var meaningEl = document.getElementById('aw-meaning');
+        if (meaningEl) meaningEl.textContent = '这个词不在四级 / 六级词库里，暂无释义，可以听发音。';
+      });
+    }
   }
   /* 今日学习完成判定（短文生成门禁）：新词目标达成，且（复习目标达成 或 当天无到期词） */
   function studyComplete() {
@@ -1521,7 +1653,12 @@
         '</div>';
     }
     app.innerHTML =
-      '<h2>' + esc(t) + ' · ' + levelName() + ' · 今日</h2>' +
+      /* 今日页顶部查词搜索框（v1.17）：替代原来的日期标题行，
+         与词库栏目英汉词典同一套数据与结果；没输入时不占地方。 */
+      '<div class="card today-dict-card"><div class="search-wrap"><span class="search-icon">⌕</span>' +
+      '<input type="search" id="today-dict-search" aria-label="查单词" placeholder="查单词：输入英文或中文…" value="' +
+      esc(dictQuery) + '" autocomplete="off"></div>' +
+      '<div id="today-dict-results"></div></div>' +
       '<div class="card stat-trio"><div class="trio">' +
         '<div class="trio-item"><div class="num">' + rec.newDone + '<span class="num-suffix"> / ' + state.targets.newWords + '</span></div><div class="label">今日单词</div><div class="bar-track"><div class="bar-fill" style="transform:scaleX(' + (pct(rec.newDone, state.targets.newWords) / 100) + ');background:var(--accent)"></div></div></div>' +
         '<div class="trio-item"><div class="num">' + rec.reviewDone + '<span class="num-suffix"> / ' + state.targets.review + '</span></div><div class="label">今日复习</div><div class="bar-track"><div class="bar-fill" style="transform:scaleX(' + (pct(rec.reviewDone, state.targets.review) / 100) + ');background:var(--sky)"></div></div></div>' +
@@ -1539,6 +1676,7 @@
       '<div class="card"><h3 style="margin-top:0">最近 7 天（新词 + 复习）</h3><div class="bars">' + weekBarsHtml() + '</div></div>' +
       '<div id="article-sec">' + (articleState.mode === 'article' || lsArticleRead()
         ? '' : '<div class="card"><p class="muted">正在加载今日短文…</p></div>') + '</div>';
+    bindTodayDict();
     document.getElementById('btn-start-daily').addEventListener('click', function () { startDaily(); });
     document.getElementById('btn-goto-quiz').addEventListener('click', function () { showView('quiz'); });
     var ru = document.getElementById('btn-review-unfamiliar');
@@ -2810,6 +2948,41 @@
       });
     });
   }
+  /* 今日页顶部查词（v1.17）：与词库栏目英汉词典共用 dictQuery/结果渲染，
+     只刷新结果区不整页重渲染，输入焦点不丢；空输入时结果区收起。 */
+  function refreshTodayDictResults() {
+    var box = document.getElementById('today-dict-results');
+    if (!box) return;
+    if (!dictQuery.trim()) { box.innerHTML = ''; return; }
+    box.innerHTML = dictResultsHtml();
+    bindDictRows();
+  }
+  function bindTodayDict() {
+    var input = document.getElementById('today-dict-search');
+    if (!input) return;
+    refreshTodayDictResults();
+    input.addEventListener('input', function () {
+      dictQuery = input.value;
+      dictOpenWord = null;
+      if (dictTimer) clearTimeout(dictTimer);
+      dictTimer = setTimeout(function () {
+        if (screen !== 'today') return;
+        if (!dictEntries && dictQuery.trim()) {
+          var box = document.getElementById('today-dict-results');
+          if (box) box.innerHTML = '<div class="card empty">正在加载词典…</div>';
+          loadDict().then(function () {
+            if (screen === 'today') refreshTodayDictResults();
+          }).catch(function () {
+            if (screen !== 'today') return;
+            var b = document.getElementById('today-dict-results');
+            if (b) b.innerHTML = '<div class="card empty">词典加载失败，稍后再试。</div>';
+          });
+          return;
+        }
+        refreshTodayDictResults();
+      }, 60);
+    });
+  }
   function openDict() {
     dictQuery = '';
     dictOpenWord = null;
@@ -2947,6 +3120,8 @@
       renderDict: renderDict,
       dictSearch: dictSearch,
       loadDict: loadDict,
+      lemmaCandidates: lemmaCandidates,
+      lookupArticleWord: lookupArticleWord,
       dictCount: function () { return dictEntries ? dictEntries.length : 0; },
       setBank: setBank,
       setLevel: setLevel,
