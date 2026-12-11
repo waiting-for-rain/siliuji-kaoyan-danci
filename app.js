@@ -964,15 +964,25 @@
     hapticsOn = !hapticsOn;
     try { window.localStorage.setItem(HAPTICS_KEY, hapticsOn ? 'on' : 'off'); } catch (e) {}
     // 由关转开时立即震一记作确认（按下那一下震动还关着，委托监听不会震）
-    if (hapticsOn) {
-      try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) {}
-    }
+    if (hapticsOn) buzz();
   }
-  /* 按下任何按钮一记约 8 毫秒轻震（安卓 WebView 需 VIBRATE 权限，已在清单声明）；
-     设置里关掉按键震动后所有按钮都不震 */
+  /* 按下任何按钮一记轻震；设置里关掉按键震动后所有按钮都不震。
+     真机优先走 @capacitor/haptics 原生插件（轻冲击）——安卓 WebView 里
+     navigator.vibrate(8) 时长太短，许多机型线性马达根本感觉不到，
+     v1.11 真机反馈按按键不震即因此；无插件时（浏览器/空间版）回退
+     navigator.vibrate(15)，15 毫秒仍属轻微但能感觉到。
+     VIBRATE 权限已在 AndroidManifest 声明。 */
   function buzz() {
     if (!hapticsOn) return;
-    try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) {}
+    try {
+      var cap = window.Capacitor;
+      if (cap && cap.Plugins && cap.Plugins.Haptics && cap.Plugins.Haptics.impact) {
+        var p = cap.Plugins.Haptics.impact({ style: 'LIGHT' });
+        if (p && p.catch) p.catch(function () {});
+        return;
+      }
+    } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {}
   }
   /* 退出确认弹框：背词/刷题中途按返回或点 ✕ 时弹出，防误触丢掉这一组 */
   var exitDialogKind = null; // 'learn' | 'quiz' | null
@@ -1461,12 +1471,29 @@
     session.list.forEach(function (it) { if (isWordDone(it.w.word)) n += 1; });
     return n;
   }
-  /* 背词界面只保留一条无标签的总进度条（不分生疏/复习/新词，不显示文字） */
+  /* 背词进度区：一条总进度条，条上方文字显示「需要新背诵的」与
+     「需要复习的」进度（已背/总数；生疏词计入需要复习的，
+     两项总数之和与总进度条一致）。卡片页与详情页共用。 */
   function sessionProgressHtml() {
     var total = session.total || 0;
     var done = sessionDoneTotal();
     var pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
+    var newTotal = 0, newDone = 0, revTotal = 0, revDone = 0;
+    session.list.forEach(function (it) {
+      var isDone = isWordDone(it.w.word);
+      if (it.kind === 'new') { newTotal += 1; if (isDone) newDone += 1; }
+      else { revTotal += 1; if (isDone) revDone += 1; }
+    });
+    function statHtml(label, d, t) {
+      return '<div class="sp-stat"><span class="sp-label">' + label + '</span>' +
+        '<span class="sp-count"><b>' + d + '</b><span class="sp-total"> / ' + t + '</span></span></div>';
+    }
     return '<div class="session-progress">' +
+      '<div class="sp-stats">' +
+      statHtml('需要新背诵的', newDone, newTotal) +
+      '<div class="sp-divider" aria-hidden="true"></div>' +
+      statHtml('需要复习的', revDone, revTotal) +
+      '</div>' +
       '<div class="bar-track" role="progressbar" aria-label="学习进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '">' +
       '<div class="bar-fill" style="width:' + pct + '%;background:var(--cornflower)"></div></div></div>';
   }

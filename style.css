@@ -1,4 +1,8 @@
-/* 我的四六级 — 样式 v1.11：ColorOS 17 风格 + 磨砂玻璃 + 液体流动按钮
+/* 我的四六级 — 样式 v1.12：ColorOS 17 风格 + 磨砂玻璃 + 液体流动按钮
+   v1.12：修底栏点击移位——底栏独立合成层钉住（translate3d + will-change）、
+   html 同样 overflow-x: clip 并预留滚动条槽位（scrollbar-gutter: stable），
+   防四页横向滚动/页面长短变化时滚动条出现消失改变视口尺寸、把 fixed
+   底栏顶移；底栏按钮按下不再缩放，导航栏纹丝不动、只有页面内容横滚。
    v1.11：「我的」设置入口 + 独立设置页——按键震动开关 + 五种可换主题（只换颜色）；
    背词卡片柔和淡入上滑过渡（.card-soft-in，减少动态效果时关）；
    底栏四页按栏位顺序水平滚动切换（.page-slide-left/right，减少动态效果时关）：
@@ -199,6 +203,11 @@
 [data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html {
+  overflow-x: clip; /* 与 body 一致，防横向溢出撑出滚动条（clip 不破坏顶栏 sticky） */
+  scrollbar-gutter: stable; /* 预留滚动条槽位：页面长短变化时视口宽度不变，fixed 底栏不被顶移 */
+}
 
 body {
   margin: 0;
@@ -604,14 +613,52 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
 .detail-title { font-size: 14px; font-weight: 600; }
 .detail-count { font-size: 12px; color: var(--dim); }
 
-/* 背词页头：只一条无标签总进度条 */
+/* 背词进度区：一条总进度条，条上方左右两项文字进度
+   （需要新背诵的 / 需要复习的，已背/总数），中间细分隔线 */
 .session-progress {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 24px;
   box-shadow: 0 4px 18px rgba(31, 35, 41, 0.04);
-  padding: 12px 16px;
+  padding: 14px 18px 16px;
   margin: 12px 0;
+}
+.sp-stats {
+  display: flex;
+  align-items: stretch;
+  margin-bottom: 12px;
+}
+.sp-stat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+.sp-label {
+  font-size: 12px;
+  color: var(--dim);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.sp-count {
+  font-size: 14px;
+  color: var(--dim);
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.sp-count b {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.sp-total { font-size: 13px; }
+.sp-divider {
+  flex: none;
+  width: 1px;
+  margin: 4px 0;
+  background: var(--border);
 }
 .session-progress .bar-track { height: 10px; margin-top: 0; }
 
@@ -864,6 +911,10 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   padding: 10px 8px calc(env(safe-area-inset-bottom, 0px) + 10px);
+  /* 独立合成层钉住底栏：页面内容横向滚动动画（will-change 层增减）与
+     backdrop-filter 重绘不再带动 fixed 底栏跳动，点击切换时纹丝不动 */
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
 }
 .nav-btn {
   border: 0;
@@ -888,6 +939,8 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
 }
 .nav-btn .nav-ico svg { width: 20px; height: 20px; }
 .nav-btn.active { color: var(--accent); font-weight: 700; }
+/* 底栏按钮按下不缩放：导航栏点击时不移位（按压反馈靠轻震与选中胶囊） */
+.nav-btn:active { transform: none; }
 
 /* 联网状态提示（今日页） */
 .net-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--dim); padding: 6px 2px; }
