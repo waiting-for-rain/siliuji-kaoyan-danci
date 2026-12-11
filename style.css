@@ -1,6 +1,6 @@
 /* 我的四六级 — 样式 v1.11：ColorOS 17 风格 + 磨砂玻璃 + 液体流动按钮
    v1.11：「我的」设置入口 + 独立设置页——按键震动开关 + 五种可换主题（只换颜色）；
-   背词卡片从右下角柔和翻页过渡（.card-flip-in，减少动态效果时关）；
+   背词卡片柔和淡入上滑过渡（.card-soft-in，减少动态效果时关）；
    底栏四页按栏位顺序水平滚动切换（.page-slide-left/right，减少动态效果时关）：
    流光溢彩（默认，红金紫蓝）/ 青竹金雷 / 教父酒红 / 落日熔金 / 樱雪粉紫。
    每套主题只覆盖颜色变量（底色、强调色、光晕四色、玻璃辉光/底色、
@@ -239,48 +239,73 @@ button, [role="button"], select, summary, input { min-height: 2rem; }
    从九成以上不透明度开始、只轻轻挪几像素、更缓的节奏落定，
    切换时背后的页面不透出来，不闪眼睛。
    只动画 #app 的直接子元素（上限 16 个，避免词库长列表整列动画）：
-   若动画 #app 本身，transform 会成为贴底固定按钮的包含块，按钮位置会跳。 */
+   若动画 #app 本身，transform 会成为贴底固定按钮的包含块，按钮位置会跳。
+   流畅度：全部过渡只动画 transform/opacity（translate3d 走 GPU 合成层），
+   不碰 width/height/top/left 等会触发重排重绘的属性；will-change 只在
+   转场类存在期间挂在被动画元素上（app.js 动画后摘类即释放合成层，
+   不常驻占显存）；转场期间暂停液体流光的 background-position 动画，
+   避免与位移动画抢主线程重绘、掉帧。 */
 @keyframes page-enter {
-  from { opacity: 0.9; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0.9; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-.app.page-enter > *:nth-child(-n+16) { animation: page-enter 0.3s ease-out backwards; }
+.app.page-enter > *:nth-child(-n+16) {
+  animation: page-enter 0.3s ease-out backwards;
+  will-change: transform, opacity;
+}
 /* 全屏页（背词/单词详情/刷题）：更淡、稍慢 */
 @keyframes page-enter-full {
-  from { opacity: 0.94; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0.94; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-.app.page-enter-full > *:nth-child(-n+16) { animation: page-enter-full 0.34s ease-out backwards; }
+.app.page-enter-full > *:nth-child(-n+16) {
+  animation: page-enter-full 0.34s ease-out backwards;
+  will-change: transform, opacity;
+}
+/* 转场期间暂停液体流光（background-position 每帧重绘大面积渐变，最吃帧率）：
+   只暂停、不重置，动画结束摘类后从原位置继续流动，无跳变。 */
+.app.page-enter :is(.glass-btn, .glass-btn-primary, .btn, .chip, .audio-btn, .icon-btn, .net-resync, .opt, .level-btn),
+.app.page-enter-full :is(.glass-btn, .glass-btn-primary, .btn, .chip, .audio-btn, .icon-btn, .net-resync, .opt, .level-btn),
+.app.page-slide-left :is(.glass-btn, .glass-btn-primary, .btn, .chip, .audio-btn, .icon-btn, .net-resync, .opt, .level-btn),
+.app.page-slide-right :is(.glass-btn, .glass-btn-primary, .btn, .chip, .audio-btn, .icon-btn, .net-resync, .opt, .level-btn),
+.card-soft-in :is(.glass-btn, .glass-btn-primary, .btn, .chip, .audio-btn, .icon-btn, .net-resync, .opt, .level-btn) {
+  animation-play-state: paused;
+}
 /* 底栏四页水平滚动切换：点到更靠右的栏，页面向左滚过去（新页自右侧滑入）；
    点到更靠左的栏，页面向右滚回来（新页自左侧滑入）。
    位移克制（40px）、不透明度从 0.92 起、0.38 秒平滑落定，柔和不闪；
    只动画 #app 直接子元素（上限 16 个），贴底固定按钮不受包含块影响。 */
 @keyframes page-slide-left {
-  from { opacity: 0.92; transform: translateX(40px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: 0.92; transform: translate3d(40px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-.app.page-slide-left > *:nth-child(-n+16) { animation: page-slide-left 0.38s cubic-bezier(0.22, 0.61, 0.36, 1) backwards; }
+.app.page-slide-left > *:nth-child(-n+16) {
+  animation: page-slide-left 0.38s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+  will-change: transform, opacity;
+}
 @keyframes page-slide-right {
-  from { opacity: 0.92; transform: translateX(-40px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: 0.92; transform: translate3d(-40px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-.app.page-slide-right > *:nth-child(-n+16) { animation: page-slide-right 0.38s cubic-bezier(0.22, 0.61, 0.36, 1) backwards; }
+.app.page-slide-right > *:nth-child(-n+16) {
+  animation: page-slide-right 0.38s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+  will-change: transform, opacity;
+}
 /* 小范围出现（翻卡看释义等）：调淡 */
 @keyframes reveal-soft {
-  from { opacity: 0.75; transform: translateY(2px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0.75; transform: translate3d(0, 2px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-.reveal-soft { animation: reveal-soft 0.24s ease-out; }
-/* 背词翻页：新卡以右下角为轴，像翻过一页那样柔和落定。
-   幅度克制（小角度 + 十余像素）、不透明度从 0.92 起、不拖沓（0.38 秒），不闪眼。
-   perspective 写在 transform 里，只影响卡片本身，不动贴底固定按钮。 */
-@keyframes card-flip-in {
-  from { opacity: 0.92; transform: perspective(1100px) translate(14px, 10px) rotate(1.2deg) rotateY(-12deg) rotateX(3deg); }
-  to { opacity: 1; transform: perspective(1100px) translate(0, 0) rotate(0deg) rotateY(0deg) rotateX(0deg); }
+.reveal-soft { animation: reveal-soft 0.24s ease-out; will-change: transform, opacity; }
+/* 背词卡片柔和淡入上滑：九成以上不透明度起、只轻轻上移几像素、缓缓落定，
+   不闪眼；只动画卡片本身（translate3d/opacity 走 GPU 合成），
+   顶栏/进度/贴底固定按钮不动。 */
+@keyframes card-soft-in {
+  from { opacity: 0.94; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-.card-flip-in {
-  transform-origin: 100% 100%;
-  animation: card-flip-in 0.38s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+.card-soft-in {
+  animation: card-soft-in 0.34s ease-out both;
   will-change: transform, opacity;
 }
 
@@ -299,6 +324,7 @@ button, [role="button"], select, summary, input { min-height: 2rem; }
   animation: modal-fade 0.24s ease-out both;
 }
 .modal-card {
+  will-change: transform, opacity;
   width: 100%;
   max-width: 340px;
   background: var(--surface);
@@ -312,11 +338,11 @@ button, [role="button"], select, summary, input { min-height: 2rem; }
 .modal-text { color: var(--dim); font-size: 14px; text-align: center; margin: 8px 0 4px; }
 @keyframes modal-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes modal-pop {
-  from { opacity: 0.75; transform: translateY(2px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0.75; transform: translate3d(0, 2px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .app.page-enter > *, .app.page-enter-full > *, .app.page-slide-left > *, .app.page-slide-right > *, .reveal-soft, .card-flip-in { animation: none; }
+  .app.page-enter > *, .app.page-enter-full > *, .app.page-slide-left > *, .app.page-slide-right > *, .reveal-soft, .card-soft-in { animation: none; will-change: auto; }
   .modal-overlay, .modal-card { animation: none; }
 }
 
