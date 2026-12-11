@@ -1100,3 +1100,25 @@ body.in-learn .learn-actions {
 @media (prefers-reduced-motion: reduce) {
   .bar-fill, .quiz-progress-fill, .switch, .switch .switch-knob { transition: none; }
 }
+
+/* ---------- 今日短文点词小弹窗（v1.15：只有发音和释义，不跳转） ---------- */
+.article-word-card { position: relative; text-align: center; max-width: 320px; }
+.article-word-close {
+  position: absolute; top: 10px; right: 10px;
+  width: 32px; height: 32px; border: none; border-radius: 999px;
+  background: transparent; color: var(--dim); font-size: 15px; cursor: pointer;
+  touch-action: manipulation;
+}
+.article-word-title {
+  font-family: Charter, "Iowan Old Style", Georgia, "Times New Roman", serif;
+  font-size: 30px; font-weight: 700; line-height: 1.2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 28px;
+}
+.article-word-ph { color: var(--dim); font-size: 14px; margin-top: 4px; }
+.article-word-audio { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
+.article-word-meaning { font-size: 16px; line-height: 1.6; margin: 14px 0 4px; }
+
+/* ---------- 设置页说明入口行（v1.15：各自单独成页） ---------- */
+.legal-entry-card { margin-top: 14px; }
+.legal-entry { width: 100%; }
+.legal-entry + .legal-entry { border-top: 1px solid var(--border, rgba(127, 140, 160, 0.18)); }

@@ -35,6 +35,11 @@
    （九成以上不透明度、只挪几像素、减少动态效果时自动关）。
    v1.14：选择词库统一在「词库」栏目完成（分类卡片内一键切换，今日/刷题不再放
    选择入口）；响应优化（单遍统计、抽样代替全量洗牌、搜索索引缓存）；
+   v1.15：今日短文缓存优先（拉到即存内存 + localStorage + IndexedDB，之后打开
+   今日页/关弹窗都直接用缓存，不再重新加载、不闪「加载中」；背完今日单词后
+   自动拉取并缓存今日短文）；短文里点单词改为当前页小弹窗，只显示发音与释义，
+   不跳转、关弹窗文章与滚动位置原样保留。权限说明/隐私政策/用户协议/
+   关于本应用/开源许可声明各自单独成页，设置页只留入口行、点进去才看内容。
    计数口径（与空间的区别，见 README）：每词每天只计一次、每轮每词只进一阶，
    35 个新词指 35 个不同的词，艾宾浩斯每天最多进一阶。 */
 (function () {
@@ -67,7 +72,7 @@
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var UNFAMILIAR_CLEAR = 2; // 生疏移出：复习语境连续答对 2 次
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.14';
+  var APP_VERSION = '1.15';
 
   /* ---------- 小工具 ---------- */
   function $(sel, el) { return (el || document).querySelector(sel); }
@@ -416,12 +421,38 @@
   }
 
   /* ---------- 今日短文 ---------- */
-  var articleState = { mode: 'none', article: null, date: '', fromCache: false, isLatest: false };
+  var articleState = { mode: 'none', article: null, date: '', fromCache: false, isLatest: false, loadedFor: '' };
+  var articleLoading = false; // 同一时刻只跑一条拉取链，避免重复请求
+  /* 短文缓存（v1.15）：拉到文章后同时存内存、localStorage 与 IndexedDB。
+     之后打开今日页、关单词弹窗都直接用缓存渲染，不再重新加载、不闪「加载中」；
+     localStorage 是同步读，冷启动也能第一帧就显示缓存文章。 */
+  var ARTICLE_LS_KEY = 'cet-article-cache';
+  function lsArticleRead() {
+    try {
+      var row = JSON.parse(window.localStorage.getItem(ARTICLE_LS_KEY) || 'null');
+      if (row && row.date && row.article && row.article.paragraphs && row.article.paragraphs.length) return row;
+    } catch (e) {}
+    return null;
+  }
+  function lsArticleWrite(dateStr, article) {
+    try { window.localStorage.setItem(ARTICLE_LS_KEY, JSON.stringify({ date: dateStr, article: article })); } catch (e) {}
+  }
+  function setArticleState(mode, article, date, fromCache, isLatest) {
+    articleState = { mode: mode, article: article, date: date, fromCache: !!fromCache,
+      isLatest: !!isLatest, loadedFor: todayStr() };
+  }
+  /* 今天的文章已在手（内存或同步缓存）：之后一律直接用，不再联网重拉 */
+  function todayArticleCached() {
+    var t = todayStr();
+    if (articleState.mode === 'article' && articleState.date === t) return true;
+    var row = lsArticleRead();
+    return !!(row && row.date === t);
+  }
   function articleUrl(dateStr, bust) {
     return ARTICLE_BASE + dateStr + '.json' + (bust ? '?t=' + Date.now() : '');
   }
-  /* 今日短文正文：每个英文单词都可点，点开跳该词详情卡（发音/释义/例句/联想等）；
-     今日新词（目标词）加粗标示。只在今日短文里做，词库列表等其他地方不加跳转。 */
+  /* 今日短文正文：每个英文单词都可点，点开在当前页弹小单词卡（只有发音和释义）；
+     今日新词（目标词）加粗标示。只在今日短文里做，词库列表等其他地方不加。 */
   function highlightWords(text, words) {
     var targets = {};
     (words || []).forEach(function (w) { if (w) targets[String(w).toLowerCase()] = true; });
@@ -446,13 +477,42 @@
     }
     return null;
   }
-  /* 点短文里的词 -> 单词详情卡；返回回到今日页短文处 */
+  /* 点短文里的词 -> 当前页小弹窗（v1.15）：只有发音和释义，其他都不要；
+     不跳转、不重渲染文章，关弹窗后文章与滚动位置原样保留。 */
+  var articleWordOpen = false;
+  function closeArticleWord() {
+    var m = document.getElementById('article-word-modal');
+    if (m && m.parentNode) m.parentNode.removeChild(m);
+    articleWordOpen = false;
+    stopAudio();
+  }
   function openArticleWord(word) {
     var entry = findWordEntry(word) || {
       word: String(word || '').toLowerCase(), phonetic: '', pos: '',
       meaning: '这个词不在四级 / 六级词库里，暂无释义，可以听发音。', example: '', example_cn: ''
     };
-    renderWordDetail(entry, false, null, null, 'today');
+    closeArticleWord();
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.id = 'article-word-modal';
+    overlay.innerHTML =
+      '<div class="modal-card article-word-card" role="dialog" aria-modal="true" aria-label="' + esc(entry.word) + ' 的发音和释义">' +
+      '<button class="article-word-close" id="btn-aw-close" type="button" aria-label="关闭">✕</button>' +
+      '<div class="article-word-title">' + esc(entry.word) + '</div>' +
+      (entry.phonetic ? '<div class="article-word-ph">' + esc(entry.phonetic) + '</div>' : '') +
+      '<div class="article-word-audio">' +
+        '<button class="audio-btn" id="btn-aw-audio-us" type="button">▶ 美式</button>' +
+        '<button class="audio-btn" id="btn-aw-audio-uk" type="button">▶ 英式</button>' +
+      '</div>' +
+      '<p class="article-word-meaning">' + esc((entry.pos ? entry.pos + ' ' : '') + (entry.meaning || '')) + '</p>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    articleWordOpen = true;
+    overlay.addEventListener('click', function (ev) { if (ev.target === overlay) closeArticleWord(); });
+    document.getElementById('btn-aw-close').addEventListener('click', function () { closeArticleWord(); });
+    document.getElementById('btn-aw-audio-us').addEventListener('click', function () { playSingleAccent(entry.word, 2); });
+    document.getElementById('btn-aw-audio-uk').addEventListener('click', function () { playSingleAccent(entry.word, 1); });
+    playWordAudio(entry.word);
   }
   /* 今日学习完成判定（短文生成门禁）：新词目标达成，且（复习目标达成 或 当天无到期词） */
   function studyComplete() {
@@ -474,6 +534,7 @@
       .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
       .then(function (a) {
         if (!a || !a.paragraphs || !a.paragraphs.length) throw new Error('bad article');
+        lsArticleWrite(dateStr, a);
         return idbPut('articles', { date: dateStr, article: a, fetchedAt: Date.now() }).then(function () { return a; });
       })
       .catch(function () { return null; });
@@ -495,12 +556,39 @@
       openReq.onerror = function () { resolve([]); };
     });
   }
-  /* 短文拉取链（绝不编造）：今天的文件 → 最近 7 天内已发布的文件 → 当天缓存 → 最近的缓存文章 → 三态提示 */
+  /* 短文加载（缓存优先，绝不编造）：今天的文章一旦拉到就缓存下来，之后打开
+     今日页/关弹窗都直接用缓存，不再重新加载、不闪「加载中」；只有手动
+     「换一篇 / 重新拉取」(force) 才重新联网。今天的还没发布时先显示最近一篇
+     （缓存或往前 7 天已发布），并在后台静默探一次今天的，探到即缓存并换上。 */
   function loadArticle(force) {
     var t = todayStr();
     var online = !(typeof navigator !== 'undefined' && navigator.onLine === false);
+    // 1) 内存里就是今天的文章：直接渲染，零请求
+    if (!force && articleState.mode === 'article' && articleState.date === t) {
+      renderArticleView();
+      return;
+    }
+    // 2) localStorage 同步缓存就是今天的文章：直接渲染，零请求
+    if (!force) {
+      var lsRow = lsArticleRead();
+      if (lsRow && lsRow.date === t) {
+        setArticleState('article', lsRow.article, t, true, false);
+        netInfo.article = '短文用的缓存';
+        netInfo.checkedAt = netTime();
+        renderArticleView();
+        return;
+      }
+      // 内存/同步缓存里有最近一篇：先原样显示（不闪加载中），下面再静默探今天的
+      if (articleState.mode === 'article' && articleState.article) {
+        renderArticleView();
+      } else if (lsRow) {
+        setArticleState('article', lsRow.article, lsRow.date, true, true);
+        renderArticleView();
+      }
+    }
+    if (articleLoading) return;
     function showStates() {
-      articleState = { mode: 'none', article: null, date: t, fromCache: false, isLatest: false };
+      setArticleState('none', null, t, false, false);
       netInfo.article = '短文未拉到';
       netInfo.checkedAt = netTime();
       renderArticleView();
@@ -508,7 +596,8 @@
     function useCached() {
       return idbGet('articles', t).then(function (row) {
         if (row && row.article && row.article.paragraphs && row.article.paragraphs.length) {
-          articleState = { mode: 'article', article: row.article, date: t, fromCache: true, isLatest: false };
+          lsArticleWrite(t, row.article);
+          setArticleState('article', row.article, t, true, false);
           netInfo.article = '短文用的缓存';
           netInfo.checkedAt = netTime();
           renderArticleView();
@@ -518,24 +607,36 @@
           rows.sort(function (a, b) { return (a.date || '') < (b.date || '') ? 1 : -1; });
           var latest = rows[0];
           if (latest && latest.article && latest.article.paragraphs && latest.article.paragraphs.length) {
-            articleState = { mode: 'article', article: latest.article, date: latest.date, fromCache: true, isLatest: true };
+            lsArticleWrite(latest.date, latest.article);
+            setArticleState('article', latest.article, latest.date, true, true);
             netInfo.article = '短文用的缓存';
             netInfo.checkedAt = netTime();
             renderArticleView();
             return true;
           }
-          showStates();
+          if (articleState.mode !== 'article') showStates();
           return false;
         });
-      }).catch(function () { showStates(); });
+      }).catch(function () { if (articleState.mode !== 'article') showStates(); });
     }
-    if (!online) { useCached(); return; }
+    if (!online) { articleLoading = true; useCached().then(done, done); return; }
+    articleLoading = true;
+    function done() { articleLoading = false; }
     fetchArticleForDate(t, force).then(function (a) {
       if (a) {
-        articleState = { mode: 'article', article: a, date: t, fromCache: false, isLatest: false };
+        setArticleState('article', a, t, false, false);
         netInfo.article = '短文已拉到';
         netInfo.checkedAt = netTime();
         renderArticleView();
+        done();
+        return;
+      }
+      if (!force && articleState.mode === 'article') {
+        // 已在显示最近一篇，今天的还没发布：保持原样，不重渲染、不闪烁
+        netInfo.article = '短文用的最近一篇';
+        netInfo.checkedAt = netTime();
+        refreshNetLine();
+        done();
         return;
       }
       // 今天的文件还没发布：往前找最近一篇已发布的
@@ -550,12 +651,13 @@
       }
       chain.then(function (found) {
         if (found) {
-          articleState = { mode: 'article', article: found.article, date: found.date, fromCache: false, isLatest: true };
+          setArticleState('article', found.article, found.date, false, true);
           netInfo.article = '短文用的最近一篇';
           netInfo.checkedAt = netTime();
           renderArticleView();
+          done();
         } else {
-          useCached();
+          useCached().then(done, done);
         }
       });
     });
@@ -587,7 +689,7 @@
         transHtml +
         '</div>' +
         (articleState.isLatest ? '<p class="muted">今天的短文还没发布，这是最近一篇（' + esc(t) + '）。</p>' : '') +
-        (articleState.fromCache ? '<p class="muted">这是离线缓存的文章（今天还没拉到新文章）。</p>' : '') +
+        (articleState.fromCache && articleState.isLatest ? '<p class="muted">这是缓存的文章，今天的短文发布后会自动换上。</p>' : '') +
         '<button class="btn block" id="btn-new-article">换一篇</button>';
     } else {
       var rec = dayRec(todayStr());
@@ -640,6 +742,12 @@
   /* 今日页“重新同步”用的短文探测：只拉取并记录结果、缓存，不切换页面 */
   function probeArticle() {
     var t = todayStr();
+    if (todayArticleCached()) {
+      netInfo.article = '短文已缓存';
+      netInfo.checkedAt = netTime();
+      refreshNetLine();
+      return;
+    }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       netInfo.article = '短文未拉到（离线）';
       netInfo.checkedAt = netTime();
@@ -648,6 +756,7 @@
     }
     fetchArticleForDate(t, true)
       .then(function (a) {
+        if (a) setArticleState('article', a, t, false, false);
         netInfo.article = a ? '短文已拉到' : '短文未拉到';
         netInfo.checkedAt = netTime();
         refreshNetLine();
@@ -1265,9 +1374,11 @@
      背词/刷题中途先弹确认框；词库分类里直接回四大类列表；
      背完/答完等完成页直接走；顶层页先回今日页，今日页再按才退出应用。 */
   function handleBack() {
+    if (articleWordOpen) { closeArticleWord(); return; }
     if (exitDialogKind) { closeExitDialog(); return; }
     if (screen === 'learn' || screen === 'learn-detail') { openExitDialog('learn'); return; }
     if (screen === 'quiz') { openExitDialog('quiz'); return; }
+    if (screen === 'settings-legal') { renderSettings(); return; }
     if (screen === 'settings') { showView('me'); return; }
     if (screen === 'bank-list') { backToBankCats(); return; }
     if (screen === 'detail-bank') { showView(detailBackView); return; }
@@ -1290,6 +1401,7 @@
   var app = document.getElementById('app');
   function showView(name, resetBank, slide) {
     stopAudio();
+    closeArticleWord();
     closeExitDialog();
     currentView = name;
     if (name === 'bank' && resetBank) {
@@ -1421,7 +1533,8 @@
       chips +
       unfamiliarSec +
       '<div class="card"><h3 style="margin-top:0">最近 7 天（新词 + 复习）</h3><div class="bars">' + weekBarsHtml() + '</div></div>' +
-      '<div id="article-sec"><div class="card"><p class="muted">正在加载今日短文…</p></div></div>';
+      '<div id="article-sec">' + (articleState.mode === 'article' || lsArticleRead()
+        ? '' : '<div class="card"><p class="muted">正在加载今日短文…</p></div>') + '</div>';
     document.getElementById('btn-start-daily').addEventListener('click', function () { startDaily(); });
     document.getElementById('btn-goto-quiz').addEventListener('click', function () { showView('quiz'); });
     var ru = document.getElementById('btn-review-unfamiliar');
@@ -1509,6 +1622,44 @@
   /* ---------- 设置页（「我的」的子页：震动开关 + 五种主题） ----------
      currentView 保持 'me'，底部「我的」仍高亮；左上角返回按钮与
      安卓返回键/手势（handleBack）都退回「我的」。每日目标留在「我的」页。 */
+  /* 说明类内容（v1.15 起各自单独成页）：设置页只留入口行，点进去才看具体内容 */
+  var LEGAL_PAGES = [
+    { id: 'about', title: '关于本应用', body: '<div class="card legal-card">' +
+      '<p class="legal-text">我的四六级 · 版本 ' + APP_VERSION + '</p>' +
+      '<p class="legal-text">一款大学英语四级 / 六级背单词与刷题应用：四个词库（四级精选、六级精选、四级完整、六级完整）可切换背诵，带生疏词与艾宾浩斯复习、刷题、每日短文与打卡统计。学习进度保存在本机，联网时自动更新词库与拉取每日短文，没网照常用本地词库。</p></div>' },
+    { id: 'permissions', title: '权限说明', body: '<div class="card legal-card">' +
+      '<p class="legal-text">本应用只申请以下两项权限：</p>' +
+      '<p class="legal-text">· 联网：检查并更新词库、拉取每日短文、播放单词发音、获取近义词 / 相关短语 / 单词联想数据。无网络时使用本地词库与缓存，核心背词功能不受影响。</p>' +
+      '<p class="legal-text">· 震动：点击按钮时的轻微震动反馈，可在「设置」页的「按键震动」开关中随时关闭。</p>' +
+      '<p class="legal-text">除此之外，本应用不申请通讯录、位置、相机、麦克风、相册、文件等任何其他权限。</p></div>' },
+    { id: 'privacy', title: '隐私政策', body: '<div class="card legal-card">' +
+      '<p class="legal-text">本应用不注册账号，不收集姓名、手机号等个人身份信息，不接入广告、统计分析或第三方追踪服务。</p>' +
+      '<p class="legal-text">学习进度、打卡记录与各项设置只保存在本机（浏览器 / 应用本地存储）中，不上传到任何服务器；卸载应用或清除应用数据即可删除。</p>' +
+      '<p class="legal-text">联网功能仅用于：从 GitHub 检查词库更新；从 GitHub Pages 拉取每日短文与单词扩展数据；向有道词典请求单词发音与词典扩展内容。这些请求只包含所查询的单词本身，不包含个人身份信息。网络服务提供方可能按其自身政策记录常规访问日志。</p></div>' },
+    { id: 'agreement', title: '用户协议', body: '<div class="card legal-card">' +
+      '<p class="legal-text">本应用供个人学习使用。词库、释义、例句与发音来自下述开源来源与在线词典服务，仅供学习参考，可能存在错漏，不保证与考试内容完全一致，也不保证考试结果。</p>' +
+      '<p class="legal-text">请勿将本应用用于任何违法用途。应用功能与内容可能随版本更新而调整；继续使用即表示接受更新后的说明。</p></div>' },
+    { id: 'licenses', title: '开源许可声明', body: '<div class="card legal-card">' +
+      '<p class="legal-text">· 四级精选词库（2607 词）来自开源项目 TypeWords（github.com/zyronon/TypeWords），遵循 GPL-3.0 协议。</p>' +
+      '<p class="legal-text">· 六级精选词库（2345 词）来自开源项目 qwerty-learner（github.com/Kaiyiwing/qwerty-learner），遵循 MIT 协议。</p>' +
+      '<p class="legal-text">· 四级完整词库（4025 词）与六级完整词库（5278 词）的收词范围按《全国大学英语四、六级考试大纲（2016 年修订版）》附录词表整理，转录数据来自 exam-data/CETVocabulary（github.com/exam-data/CETVocabulary），中文释义主要来自 ECDICT（github.com/skywind3000/ECDICT）。</p>' +
+      '<p class="legal-text">· 单词发音与近义词 / 相关短语 / 单词联想数据来自有道词典在线服务。</p>' +
+      '<p class="legal-text">· 安卓应用框架 Capacitor（capacitorjs.com）遵循 MIT 协议。</p></div>' }
+  ];
+  function renderLegalPage(id) {
+    var page = null;
+    for (var i = 0; i < LEGAL_PAGES.length; i++) if (LEGAL_PAGES[i].id === id) page = LEGAL_PAGES[i];
+    if (!page) { renderSettings(); return; }
+    screen = 'settings-legal';
+    app.innerHTML =
+      '<div class="settings-head"><button class="icon-btn settings-back" id="btn-legal-back" type="button" title="返回设置" aria-label="返回">‹</button>' +
+      '<h2>' + page.title + '</h2></div>' + page.body;
+    document.getElementById('btn-legal-back').addEventListener('click', function () {
+      renderSettings();
+      window.scrollTo(0, 0);
+      animatePage();
+    });
+  }
   function renderSettings() {
     screen = 'settings';
     var themeCardsHtml = PALETTES.map(function (p) {
@@ -1529,27 +1680,12 @@
       '<div style="margin-top:16px"><div class="setting-title">主题颜色</div>' +
       '<div class="setting-desc">换一套配色，按钮的液体流光也会跟着换</div></div>' +
       '<div class="theme-grid">' + themeCardsHtml + '</div></div>' +
-      '<div class="card legal-card"><div class="setting-title">关于本应用</div>' +
-      '<p class="legal-text">我的四六级 · 版本 ' + APP_VERSION + '</p>' +
-      '<p class="legal-text">一款大学英语四级 / 六级背单词与刷题应用：四个词库（四级精选、六级精选、四级完整、六级完整）可切换背诵，带生疏词与艾宾浩斯复习、刷题、每日短文与打卡统计。学习进度保存在本机，联网时自动更新词库与拉取每日短文，没网照常用本地词库。</p></div>' +
-      '<div class="card legal-card"><div class="setting-title">权限说明</div>' +
-      '<p class="legal-text">本应用只申请以下两项权限：</p>' +
-      '<p class="legal-text">· 联网：检查并更新词库、拉取每日短文、播放单词发音、获取近义词 / 相关短语 / 单词联想数据。无网络时使用本地词库与缓存，核心背词功能不受影响。</p>' +
-      '<p class="legal-text">· 震动：点击按钮时的轻微震动反馈，可在上方「按键震动」开关中随时关闭。</p>' +
-      '<p class="legal-text">除此之外，本应用不申请通讯录、位置、相机、麦克风、相册、文件等任何其他权限。</p></div>' +
-      '<div class="card legal-card"><div class="setting-title">隐私政策</div>' +
-      '<p class="legal-text">本应用不注册账号，不收集姓名、手机号等个人身份信息，不接入广告、统计分析或第三方追踪服务。</p>' +
-      '<p class="legal-text">学习进度、打卡记录与各项设置只保存在本机（浏览器 / 应用本地存储）中，不上传到任何服务器；卸载应用或清除应用数据即可删除。</p>' +
-      '<p class="legal-text">联网功能仅用于：从 GitHub 检查词库更新；从 GitHub Pages 拉取每日短文与单词扩展数据；向有道词典请求单词发音与词典扩展内容。这些请求只包含所查询的单词本身，不包含个人身份信息。网络服务提供方可能按其自身政策记录常规访问日志。</p></div>' +
-      '<div class="card legal-card"><div class="setting-title">用户协议</div>' +
-      '<p class="legal-text">本应用供个人学习使用。词库、释义、例句与发音来自下述开源来源与在线词典服务，仅供学习参考，可能存在错漏，不保证与考试内容完全一致，也不保证考试结果。</p>' +
-      '<p class="legal-text">请勿将本应用用于任何违法用途。应用功能与内容可能随版本更新而调整；继续使用即表示接受更新后的说明。</p></div>' +
-      '<div class="card legal-card"><div class="setting-title">开源许可声明</div>' +
-      '<p class="legal-text">· 四级精选词库（2607 词）来自开源项目 TypeWords（github.com/zyronon/TypeWords），遵循 GPL-3.0 协议。</p>' +
-      '<p class="legal-text">· 六级精选词库（2345 词）来自开源项目 qwerty-learner（github.com/Kaiyiwing/qwerty-learner），遵循 MIT 协议。</p>' +
-      '<p class="legal-text">· 四级完整词库（4025 词）与六级完整词库（5278 词）的收词范围按《全国大学英语四、六级考试大纲（2016 年修订版）》附录词表整理，转录数据来自 exam-data/CETVocabulary（github.com/exam-data/CETVocabulary），中文释义主要来自 ECDICT（github.com/skywind3000/ECDICT）。</p>' +
-      '<p class="legal-text">· 单词发音与近义词 / 相关短语 / 单词联想数据来自有道词典在线服务。</p>' +
-      '<p class="legal-text">· 安卓应用框架 Capacitor（capacitorjs.com）遵循 MIT 协议。</p></div>';
+      '<div class="card settings-entry-card legal-entry-card">' +
+      LEGAL_PAGES.map(function (pg) {
+        return '<button class="settings-entry legal-entry" type="button" data-legal-id="' + pg.id + '">' +
+          '<span class="settings-entry-main"><span class="setting-title">' + pg.title + '</span></span>' +
+          '<span class="settings-entry-chevron" aria-hidden="true">›</span></button>';
+      }).join('') + '</div>';
     document.getElementById('btn-settings-back').addEventListener('click', function () { showView('me'); });
     var sw = document.getElementById('switch-haptics');
     if (sw) sw.addEventListener('click', function () { toggleHaptics(); renderSettings(); });
@@ -1557,6 +1693,13 @@
       card.addEventListener('click', function () {
         selectPalette(card.getAttribute('data-palette-id'));
         renderSettings();
+      });
+    });
+    $all('[data-legal-id]').forEach(function (row) {
+      row.addEventListener('click', function () {
+        renderLegalPage(row.getAttribute('data-legal-id'));
+        window.scrollTo(0, 0);
+        animatePage();
       });
     });
   }
@@ -1932,6 +2075,8 @@
     session = null;
     syncStreakPill();
     animatePage();
+    // 今日单词背完后：拉取并缓存今日短文（已发布才有，拉不到静默，绝不编造）
+    if (studyComplete() && !todayArticleCached()) loadArticle(false);
     document.getElementById('btn-done-back').addEventListener('click', function () { showView('today'); });
   }
 
@@ -2626,6 +2771,9 @@
       setLevel: setLevel,
       currentBank: currentBank,
       openArticleWord: openArticleWord,
+      closeArticleWord: closeArticleWord,
+      loadArticle: loadArticle,
+      getArticleState: function () { return articleState; },
       findWordEntry: findWordEntry,
       getBankId: function () { return state.bankId; },
       handleBack: handleBack,
@@ -2634,6 +2782,7 @@
       navSlideDirection: navSlideDirection,
       animateCardSoft: animateCardSoft,
       renderSettings: renderSettings,
+      renderLegalPage: renderLegalPage,
       playWordAudio: playWordAudio,
       playSingleAccent: playSingleAccent,
       stopAudio: stopAudio,
