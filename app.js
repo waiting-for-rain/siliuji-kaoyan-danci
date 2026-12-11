@@ -16,6 +16,8 @@
    认识也进详情页；背词页顶栏只留退出+颜色切换、带标签进度条、删“达标”文案；
    ColorOS 17 + 玻璃 + 液体流动按钮；单词按词长调字号单行显示；
    短文未出时先显示最近一篇已发布的，再不行用缓存，最后显示三态提示，绝不编造。
+   v1.6：今日页板块顺序调整——今日进度（含开始背词/继续背词按钮）排最上面，
+   其后依次是生疏词、最近 7 天，今日短文整段移到今日页最底部；其余功能不变。
    计数口径（与空间的区别，见 README）：每词每天只计一次、每轮每词只进一阶，
    35 个新词指 35 个不同的词，艾宾浩斯每天最多进一阶。 */
 (function () {
@@ -953,17 +955,17 @@
         '<div class="trio-item"><div class="num">' + rec.reviewDone + '<span class="num-suffix"> / ' + state.targets.review + '</span></div><div class="label">今日复习</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(rec.reviewDone, state.targets.review) + '%"></div></div></div>' +
         '<div class="trio-item"><div class="num">' + lc + '<span class="num-suffix"> / ' + total + '</span></div><div class="label">已学单词</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(lc, total) + '%"></div></div></div>' +
       '</div></div>' +
-      '<div class="net-line"><span id="net-line">' + esc(netStatusLine()) + '</span>' +
-      '<button class="net-resync" id="btn-resync" type="button">重新同步</button></div>' +
-      chips +
-      unfamiliarSec +
-      '<div id="article-sec"><div class="card"><p class="muted">正在加载今日短文…</p></div></div>' +
-      '<div class="card"><h3 style="margin-top:0">最近 7 天（新词 + 复习）</h3><div class="bars">' + weekBarsHtml() + '</div></div>' +
       '<div class="card">' +
         '<button class="btn block" id="btn-start-daily"' + (done ? ' disabled' : '') + '>' +
           (done ? '今日任务已完成' : ((rec.newDone + rec.reviewDone) > 0 ? '继续背词' : '开始背词')) + '</button>' +
         '<button class="btn secondary block" id="btn-goto-quiz">去刷题</button>' +
-      '</div>';
+      '</div>' +
+      '<div class="net-line"><span id="net-line">' + esc(netStatusLine()) + '</span>' +
+      '<button class="net-resync" id="btn-resync" type="button">重新同步</button></div>' +
+      chips +
+      unfamiliarSec +
+      '<div class="card"><h3 style="margin-top:0">最近 7 天（新词 + 复习）</h3><div class="bars">' + weekBarsHtml() + '</div></div>' +
+      '<div id="article-sec"><div class="card"><p class="muted">正在加载今日短文…</p></div></div>';
     document.getElementById('btn-start-daily').addEventListener('click', function () { startDaily(); });
     document.getElementById('btn-goto-quiz').addEventListener('click', function () { showView('quiz'); });
     var ru = document.getElementById('btn-review-unfamiliar');
