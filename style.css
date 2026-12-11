@@ -1044,3 +1044,14 @@ body.in-learn .learn-actions {
   margin: 0 auto;
   box-sizing: border-box;
 }
+
+/* 设置页说明文字（关于/权限/隐私/协议/开源许可）与词库切换行 */
+.legal-card { margin-top: 14px; }
+.legal-text { margin: 8px 0 0; font-size: 13px; line-height: 1.7; color: var(--muted); }
+.bank-switch-row { margin-top: 10px; flex-wrap: wrap; }
+
+/* 今日短文点词跳转详情 */
+.article-word { cursor: pointer; border-radius: 4px; }
+.article-word:active { background: var(--accent-soft, rgba(0, 191, 255, .18)); }
+.article-word.hl { font-weight: 700; }
+.article-tap-hint { font-size: 12px; margin: 6px 0 0; }

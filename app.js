@@ -39,12 +39,33 @@
   'use strict';
 
   var WORDS = window.CET_WORDS || window.WORDS || { cet4: [], cet6: [], cet4Full: [], cet6Full: [] };
+  /* 四个可背词库（v1.13 起都可切换为正在背的词库）：
+     精选库沿用原进度键 cet4/cet6（旧进度原样保留），完整库用新进度键 cet4Full/cet6Full，
+     每库进度各自保留、切换不丢。state.bankId 记当前词库，state.level 始终与当前词库级别同步。 */
+  var BANKS = [
+    { id: 'cet4-core', name: '四级精选词库', short: '四级精选', level: 'cet4', core: true,
+      wordsKey: 'cet4', progKey: 'cet4', desc: '四级精选核心词汇' },
+    { id: 'cet6-core', name: '六级精选词库', short: '六级精选', level: 'cet6', core: true,
+      wordsKey: 'cet6', progKey: 'cet6', desc: '六级精选核心词汇' },
+    { id: 'cet4-full', name: '四级完整词库', short: '四级完整', level: 'cet4', core: false,
+      wordsKey: 'cet4Full', progKey: 'cet4Full', desc: '官方大纲四级全部词汇' },
+    { id: 'cet6-full', name: '六级完整词库', short: '六级完整', level: 'cet6', core: false,
+      wordsKey: 'cet6Full', progKey: 'cet6Full', desc: '官方大纲全部词汇，含四级词汇和六级新增词' }
+  ];
+  function bankById(id) {
+    for (var i = 0; i < BANKS.length; i++) if (BANKS[i].id === id) return BANKS[i];
+    return null;
+  }
+  function currentBank() {
+    return bankById(state.bankId) || bankById(state.level === 'cet6' ? 'cet6-core' : 'cet4-core');
+  }
   var STORE_KEY = 'cetwords-v1';
   var INTERVALS = [0, 1, 2, 4, 7, 15, 30]; // 艾宾浩斯六阶段：答对后 stage+1，下次复习在 INTERVALS[新 stage] 天后；stage 6（30 天）= 已掌握
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var UNFAMILIAR_CLEAR = 2; // 生疏移出：复习语境连续答对 2 次
   var QUIZ_SIZE = 10;
+  var APP_VERSION = '1.13';
 
   /* ---------- 小工具 ---------- */
   function $(sel, el) { return (el || document).querySelector(sel); }
@@ -83,9 +104,10 @@
   function defaultState() {
     return {
       level: 'cet4',
+      bankId: 'cet4-core',
       theme: 'auto', // auto | light | dark
       targets: { newWords: 35, review: 105 },
-      progress: { cet4: {}, cet6: {} },
+      progress: { cet4: {}, cet6: {}, cet4Full: {}, cet6Full: {} },
       days: {}
     };
   }
@@ -97,16 +119,35 @@
       if (parsed && typeof parsed === 'object') {
         state = parsed;
         state.targets = state.targets || { newWords: 35, review: 105 };
-        state.progress = state.progress || { cet4: {}, cet6: {} };
-        state.progress.cet4 = state.progress.cet4 || {};
-        state.progress.cet6 = state.progress.cet6 || {};
+        state.progress = state.progress || {};
+        BANKS.forEach(function (b) { state.progress[b.progKey] = state.progress[b.progKey] || {}; });
         state.days = state.days || {};
         state.level = state.level === 'cet6' ? 'cet6' : 'cet4';
+        if (!bankById(state.bankId)) state.bankId = state.level + '-core';
+        state.level = currentBank().level;
       }
     }
   } catch (e) { state = defaultState(); }
   migrateProgress();
-  function save() { lsSet(JSON.stringify(state)); }
+  function save() {
+    Object.keys(state.days || {}).forEach(function (date) {
+      var e = state.days[date];
+      if (!e || !e.banks) return;
+      var sum = { newDone: 0, reviewDone: 0, quizTotal: 0, quizCorrect: 0 };
+      Object.keys(e.banks).forEach(function (id) {
+        var r = e.banks[id] || {};
+        sum.newDone += r.newDone || 0;
+        sum.reviewDone += r.reviewDone || 0;
+        sum.quizTotal += r.quizTotal || 0;
+        sum.quizCorrect += r.quizCorrect || 0;
+      });
+      e.newDone = sum.newDone;
+      e.reviewDone = sum.reviewDone;
+      e.quizTotal = sum.quizTotal;
+      e.quizCorrect = sum.quizCorrect;
+    });
+    lsSet(JSON.stringify(state));
+  }
 
   /* ---------- 联网：词库更新 + 每日短文（有网用联网的，没网用本地的） ---------- */
   var UPSTREAM = {
@@ -366,16 +407,39 @@
   function articleUrl(dateStr, bust) {
     return ARTICLE_BASE + dateStr + '.json' + (bust ? '?t=' + Date.now() : '');
   }
+  /* 今日短文正文：每个英文单词都可点，点开跳该词详情卡（发音/释义/例句/联想等）；
+     今日新词（目标词）加粗标示。只在今日短文里做，词库列表等其他地方不加跳转。 */
   function highlightWords(text, words) {
-    var sorted = (words || []).slice().sort(function (a, b) { return b.length - a.length; });
-    var out = esc(text);
-    sorted.forEach(function (w) {
-      if (!w) return;
-      var safe = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      var re = new RegExp('\\b' + safe + '\\b', 'gi');
-      out = out.replace(re, function (m) { return '<b class="hl">' + m + '</b>'; });
-    });
-    return out;
+    var targets = {};
+    (words || []).forEach(function (w) { if (w) targets[String(w).toLowerCase()] = true; });
+    return String(text || '').split(/([A-Za-z][A-Za-z'\-]*)/g).map(function (part) {
+      if (/^[A-Za-z][A-Za-z'\-]*$/.test(part)) {
+        var cls = targets[part.toLowerCase()] ? 'article-word hl' : 'article-word';
+        return '<span class="' + cls + '" data-article-word="' + esc(part) + '" role="button" tabindex="0" ' +
+          'aria-label="查看 ' + esc(part) + ' 的详情">' + esc(part) + '</span>';
+      }
+      return esc(part);
+    }).join('');
+  }
+  /* 在四个词库里找词条（当前词库优先）；找不到返回 null */
+  function findWordEntry(word) {
+    var needle = String(word || '').toLowerCase().replace(/'s$/, '');
+    var order = [currentBank()].concat(BANKS.filter(function (b) { return b.id !== currentBank().id; }));
+    for (var i = 0; i < order.length; i++) {
+      var list = WORDS[order[i].wordsKey] || [];
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].word && list[j].word.toLowerCase() === needle) return list[j];
+      }
+    }
+    return null;
+  }
+  /* 点短文里的词 -> 单词详情卡；返回回到今日页短文处 */
+  function openArticleWord(word) {
+    var entry = findWordEntry(word) || {
+      word: String(word || '').toLowerCase(), phonetic: '', pos: '',
+      meaning: '这个词不在四级 / 六级词库里，暂无释义，可以听发音。', example: '', example_cn: ''
+    };
+    renderWordDetail(entry, false, null, null, 'today');
   }
   /* 今日学习完成判定（短文生成门禁）：新词目标达成，且（复习目标达成 或 当天无到期词） */
   function studyComplete() {
@@ -493,7 +557,7 @@
       var a = articleState.article;
       var words = a.words || [];
       var paras = a.paragraphs.map(function (p) { return '<p>' + highlightWords(p, words) + '</p>'; }).join('');
-      var chips = words.map(function (w) { return '<span class="chip">' + esc(w) + '</span>'; }).join('');
+      var chips = words.map(function (w) { return '<button class="chip" type="button" data-article-word="' + esc(w) + '" aria-label="查看 ' + esc(w) + ' 的详情">' + esc(w) + '</button>'; }).join('');
       var trans = a.translation;
       var transHtml = '';
       if (trans) {
@@ -505,6 +569,7 @@
         '<h3 style="margin-top:0">今日短文 · ' + esc(t) + '</h3>' +
         (a.title ? '<p class="article-title"><b>' + esc(a.title) + '</b></p>' : '') +
         paras +
+        '<p class="muted article-tap-hint">点文中任意单词，查看它的发音和释义。</p>' +
         (chips ? '<div class="tag-row" aria-label="文中用到的今日新词，共 ' + words.length + ' 个">' + chips + '</div>' : '') +
         transHtml +
         '</div>' +
@@ -531,6 +596,15 @@
     }
     sec.innerHTML = html;
     refreshNetLine();
+    $all('[data-article-word]', sec).forEach(function (el) {
+      el.addEventListener('click', function () { openArticleWord(el.getAttribute('data-article-word')); });
+      el.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          openArticleWord(el.getAttribute('data-article-word'));
+        }
+      });
+    });
     var tb = document.getElementById('btn-trans');
     if (tb) tb.addEventListener('click', function () {
       var d = document.getElementById('article-trans');
@@ -654,7 +728,7 @@
   }
   /* 按单词在当前级别词库里的下标算所在分块 */
   function extrasChunkFile(word) {
-    var list = bank();
+    var list = WORDS[state.level] || []; // 分块只覆盖精选库，按精选库下标定位
     var idx = -1;
     for (var i = 0; i < list.length; i++) { if (list[i].word === word) { idx = i; break; } }
     if (idx < 0) return null;
@@ -704,69 +778,174 @@
     });
   }
 
-  /* ---------- 发音：美式 / 英式（有道 dictvoice 真人录音，<audio> 直播 + 每次出现自动播放） ---------- */
-  var audioCur = null;
-  function stopAudio() {
+  /* ---------- 发音：美式 / 英式（有道 dictvoice 真人录音，<audio> 直播 + 每次出现自动播放） ----------
+     v1.13 修真机重复播放/后台不停：单路播放 + 代次令牌。
+     旧实现切词/退出/进后台只 pause 当前元素，旧播放的 12 秒定时器与 onended/onerror
+     回调仍存活，之后会把连播链推进到英式、或触发设备语音兜底；设备语音又从不 cancel，
+     多次兜底会在系统语音队列里排队，进后台后继续逐条念。
+     现在：每次新播放/停止都递增代次，旧回调一律失效；停止时立即以 'stopped' 结算
+     在途 Promise，连播链据此中止、不再播英式；设备语音播前先 cancel 清队列，
+     停止时也 cancel；切后台（visibilitychange/pagehide + Capacitor pause/appStateChange）
+     立即停；同一词同一口音 500ms 内重复触发直接复用在途播放，不叠加。 */
+  var audioCur = null;        // 当前 <audio> 元素（设备语音兜底时为 null）
+  var audioGen = 0;           // 代次令牌：新播放/停止时递增，旧回调凭此失效
+  var audioTimer = null;      // 当前播放的超时定时器（停止/结算时清除）
+  var audioSettle = null;     // 当前播放 Promise 的结算函数（停止时以 'stopped' 结算）
+  var audioKey = '';          // 当前播放标识 word|type（防重复触发）
+  var audioStartedAt = 0;     // 当前播放开始时刻（防重复触发窗口）
+  var audioPromise = null;    // 当前播放 Promise（重复触发时复用）
+  function clearAudioTimer() {
+    if (audioTimer) { clearTimeout(audioTimer); audioTimer = null; }
+  }
+  function cancelSpeech() {
     try {
-      if (audioCur) { audioCur.pause(); audioCur.removeAttribute('src'); audioCur.load(); }
+      if ('speechSynthesis' in window && window.speechSynthesis) window.speechSynthesis.cancel();
     } catch (e) {}
-    audioCur = null;
+  }
+  function stopAudio() {
+    audioGen += 1;
+    clearAudioTimer();
+    cancelSpeech();
+    if (audioCur) {
+      var a = audioCur;
+      audioCur = null;
+      try { a.onended = null; a.onerror = null; } catch (e) {}
+      try { a.pause(); } catch (e) {}
+      try { a.removeAttribute('src'); a.load(); } catch (e) {}
+    }
+    audioKey = '';
+    audioPromise = null;
+    if (audioSettle) {
+      var settle = audioSettle;
+      audioSettle = null;
+      settle('stopped');
+    }
   }
   function audioUrl(word, type) {
     return YOUDAO_DICTVOICE + encodeURIComponent(word) + '&type=' + type;
   }
   /* 发音：<audio> 元素直接播 dictvoice 地址（媒体播放不受 CORS 限制）；
      dictvoice 不返回 Access-Control-Allow-Origin，所以不能再用 fetch 下载成 blob；
-     播不出来时回退设备语音，不编造内容 */
+     播不出来时回退设备语音，不编造内容。
+     返回 Promise：true 播完 / false 失败（含兜底失败）/ 'stopped' 被切词、退出或进后台中止。 */
   function playAccent(word, type) {
-    return new Promise(function (resolve) {
+    var key = word + '|' + type;
+    var now = Date.now();
+    // 同一词同一口音短时间内重复触发（重复渲染、连点重播）：复用在途播放，不叠加新播放
+    if (audioPromise && audioKey === key && now - audioStartedAt < 500) return audioPromise;
+    stopAudio();
+    var gen = audioGen;
+    audioKey = key;
+    audioStartedAt = now;
+    var settledSync = false;
+    audioPromise = new Promise(function (resolve) {
       var done = false;
-      function fin(ok) { if (done) return; done = true; resolve(ok); }
-      function fallback() {
+      function fin(ok) {
         if (done) return;
-        speakFallback(word, type === 1 ? 'en-GB' : 'en-US').then(fin);
+        done = true;
+        settledSync = true;
+        if (gen === audioGen) {
+          clearAudioTimer();
+          audioCur = null;
+          audioKey = '';
+          audioPromise = null;
+          audioSettle = null;
+        }
+        resolve(ok);
+      }
+      audioSettle = fin;
+      function fallback() {
+        if (done || gen !== audioGen) { fin('stopped'); return; }
+        // 录音失败转设备语音前先清掉音频元素，避免残留回调
+        if (audioCur) {
+          var a0 = audioCur;
+          audioCur = null;
+          try { a0.onended = null; a0.onerror = null; a0.pause(); a0.removeAttribute('src'); a0.load(); } catch (e) {}
+        }
+        speakFallback(word, type === 1 ? 'en-GB' : 'en-US', gen).then(function (ok) {
+          fin(gen === audioGen ? ok : 'stopped');
+        });
       }
       var a;
       try { a = new Audio(); } catch (e) { fallback(); return; }
-      stopAudio();
       audioCur = a;
-      var timer = setTimeout(function () { try { a.pause(); } catch (e) {} fin(false); }, 12000);
-      a.onended = function () { clearTimeout(timer); if (audioCur === a) audioCur = null; fin(true); };
-      a.onerror = function () { clearTimeout(timer); if (audioCur === a) audioCur = null; fallback(); };
-      try { a.src = audioUrl(word, type); } catch (e) { clearTimeout(timer); fallback(); return; }
+      audioTimer = setTimeout(function () {
+        if (gen !== audioGen) return;
+        try { a.pause(); } catch (e) {}
+        fin(false);
+      }, 12000);
+      a.onended = function () { if (gen === audioGen) fin(true); };
+      a.onerror = function () { if (gen === audioGen) { clearAudioTimer(); fallback(); } };
+      try { a.src = audioUrl(word, type); } catch (e) { clearAudioTimer(); fallback(); return; }
       var pr = null;
-      try { pr = a.play(); } catch (e) { clearTimeout(timer); fallback(); return; }
-      if (pr && pr.catch) pr.catch(function () { clearTimeout(timer); fallback(); });
+      try { pr = a.play(); } catch (e) { clearAudioTimer(); fallback(); return; }
+      if (pr && pr.catch) pr.catch(function () {
+        if (gen === audioGen) { clearAudioTimer(); fallback(); }
+      });
     });
+    if (settledSync) audioPromise = null;
+    return audioPromise;
   }
-  /* 设备语音兜底：录音拉不到且无缓存时才用，不编造内容 */
-  function speakFallback(word, lang) {
+  /* 设备语音兜底：录音拉不到时才用，不编造内容。
+     播前先 cancel 清空系统语音队列，杜绝多次兜底排队重复念；停止时由 stopAudio cancel。 */
+  function speakFallback(word, lang, gen) {
     return new Promise(function (resolve) {
       try {
         if (!('speechSynthesis' in window) || !window.speechSynthesis) { resolve(false); return; }
+        if (gen !== audioGen) { resolve(false); return; }
+        cancelSpeech();
         var u = new SpeechSynthesisUtterance(word);
         u.lang = lang;
         var done = false;
-        var timer = setTimeout(function () { if (!done) { done = true; resolve(false); } }, 6000);
+        var timer = setTimeout(function () {
+          if (!done) { done = true; if (gen === audioGen) cancelSpeech(); resolve(false); }
+        }, 6000);
         u.onend = function () { if (!done) { done = true; clearTimeout(timer); resolve(true); } };
         u.onerror = function () { if (!done) { done = true; clearTimeout(timer); resolve(false); } };
         window.speechSynthesis.speak(u);
       } catch (e) { resolve(false); }
     });
   }
-  /* 每次出现自动播放：先美式，后英式 */
+  /* 每次出现自动播放：先美式，后英式；美式被中止（切词/退出/进后台）时不再播英式 */
   function playWordAudio(word) {
-    return playAccent(word, 2).then(function () { return playAccent(word, 1); }).catch(function () {});
+    return playAccent(word, 2).then(function (r) {
+      if (r === 'stopped') return 'stopped';
+      return playAccent(word, 1);
+    }).catch(function () {});
   }
   function playSingleAccent(word, type) {
     playAccent(word, type).catch(function () {});
   }
+  /* 进后台立即停发音：页面 visibilitychange/pagehide 与 Capacitor App
+     pause/appStateChange 双保险（浏览器里无插件时只靠前者） */
+  var audioLifecycleBound = false;
+  var audioLifecyclePlugin = null;
+  function initAudioLifecycle() {
+    if (!audioLifecycleBound) {
+      audioLifecycleBound = true;
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) stopAudio();
+      });
+      window.addEventListener('pagehide', function () { stopAudio(); });
+    }
+    try {
+      var cap = window.Capacitor;
+      var appPlugin = cap && cap.Plugins && cap.Plugins.App;
+      if (appPlugin && appPlugin.addListener && audioLifecyclePlugin !== appPlugin) {
+        audioLifecyclePlugin = appPlugin;
+        appPlugin.addListener('pause', function () { stopAudio(); });
+        appPlugin.addListener('appStateChange', function (st) {
+          if (st && st.isActive === false) stopAudio();
+        });
+      }
+    } catch (e) {}
+  }
 
   /* ---------- 词库与进度 ---------- */
-  function bank() { return WORDS[state.level] || []; }
+  function bank() { return WORDS[currentBank().wordsKey] || []; }
   function bankOf(level) { return WORDS[level] || []; }
-  function peekLevel(level, word) { return (state.progress[level] || {})[word] || null; }
-  function peek(word) { return peekLevel(state.level, word); }
+  function peekLevel(progKey, word) { return (state.progress[progKey] || {})[word] || null; }
+  function peek(word) { return peekLevel(currentBank().progKey, word); }
   /* 每词进度行（v1.5）：
      stage: 艾宾浩斯阶段 0-6（6 = 已掌握）；next: 下次复习日（YYYY-MM-DD，stage 0 = 当天）
      wrong: 累计错次数；correctCount: 累计答对次数；seenCount: 累计被记录的答题次数
@@ -778,12 +957,12 @@
     if (!p[word]) p[word] = { stage: 0, next: '', wrong: 0, mastered: false, seen: false, lastDone: '', firstSeen: '', unfamiliar: false, removeProg: 0, seenCount: 0, correctCount: 0 };
     return p[word];
   }
-  function prog(word) { return progLevel(state.level, word); }
+  function prog(word) { return progLevel(currentBank().progKey, word); }
   /* v1.4 -> v1.5 一次性迁移（旧数据在本机保留）：wrong > 0 的词进生疏；
      firstSeen 用 lastDone 回填；seenCount/correctCount 缺失时补 0；
      旧 mastered 标志不再使用，掌握判定改为 stage >= 6 */
   function migrateProgress() {
-    ['cet4', 'cet6'].forEach(function (level) {
+    BANKS.forEach(function (b) { var level = b.progKey;
       var p = state.progress[level] || {};
       Object.keys(p).forEach(function (w) {
         var r = p[w];
@@ -797,9 +976,24 @@
       });
     });
   }
+  /* 每日计数按词库分账（days[date].banks[bankId]），今日进度/目标/短文门禁跟随当前词库；
+     顶层 newDone 等旧字段由 save() 同步为四库合计（打卡与近 7 天口径不变）。
+     旧版只有顶层计数：首次访问时归到当前级别的精选库，今日显示不跳变。 */
   function dayRec(date) {
-    if (!state.days[date]) state.days[date] = { newDone: 0, reviewDone: 0, quizTotal: 0, quizCorrect: 0 };
-    return state.days[date];
+    if (!state.days[date]) state.days[date] = { newDone: 0, reviewDone: 0, quizTotal: 0, quizCorrect: 0, banks: {} };
+    var e = state.days[date];
+    if (!e.banks) {
+      e.banks = {};
+      if ((e.newDone || 0) + (e.reviewDone || 0) + (e.quizTotal || 0) + (e.quizCorrect || 0) > 0) {
+        e.banks[state.level + '-core'] = {
+          newDone: e.newDone || 0, reviewDone: e.reviewDone || 0,
+          quizTotal: e.quizTotal || 0, quizCorrect: e.quizCorrect || 0
+        };
+      }
+    }
+    var id = currentBank().id;
+    if (!e.banks[id]) e.banks[id] = { newDone: 0, reviewDone: 0, quizTotal: 0, quizCorrect: 0 };
+    return e.banks[id];
   }
 
   // 今日新词：还没学过的，随机抽取（数量 = 每日新词目标 − 今天已学新词）
@@ -1031,6 +1225,7 @@
     animatePage();
   }
   function exitApp() {
+    stopAudio();
     try {
       var cap = window.Capacitor;
       if (cap && cap.Plugins && cap.Plugins.App && cap.Plugins.App.exitApp) cap.Plugins.App.exitApp();
@@ -1045,7 +1240,7 @@
     if (screen === 'quiz') { openExitDialog('quiz'); return; }
     if (screen === 'settings') { showView('me'); return; }
     if (screen === 'bank-list') { backToBankCats(); return; }
-    if (screen === 'detail-bank') { showView('bank'); return; }
+    if (screen === 'detail-bank') { showView(detailBackView); return; }
     if (screen === 'learn-done' || screen === 'learn-empty' || screen === 'quiz-result') { showView('today'); return; }
     if (screen === 'quiz-empty') { showView('quiz'); return; }
     if (currentView !== 'today') { showView('today'); return; }
@@ -1064,6 +1259,7 @@
   var currentView = 'today';
   var app = document.getElementById('app');
   function showView(name, resetBank, slide) {
+    stopAudio();
     closeExitDialog();
     currentView = name;
     if (name === 'bank' && resetBank) {
@@ -1088,7 +1284,7 @@
     animatePage(false, slide);
   }
 
-  function levelName() { return state.level === 'cet4' ? '四级' : '六级'; }
+  function levelName() { return currentBank().short; }
   function syncLevelButtons() {
     document.getElementById('btn-cet4').classList.toggle('active', state.level === 'cet4');
     document.getElementById('btn-cet6').classList.toggle('active', state.level === 'cet6');
@@ -1099,10 +1295,22 @@
     if (el) el.textContent = '连续打卡 ' + streak() + ' 天';
   }
   function setLevel(level) {
-    state.level = level;
+    // 顶栏四级/六级胶囊：切到同种类（精选/完整）的另一级别词库
+    setBank(level + (currentBank().core ? '-core' : '-full'));
+  }
+  /* 切换正在背的词库：背词/刷题/今日进度/生疏与复习/短文取词都跟随，
+     每库进度各自保留；切换时清掉进行中的会话与刷题，避免旧库题目残留。 */
+  function setBank(id) {
+    var b = bankById(id);
+    if (!b) return;
+    var changed = state.bankId !== id;
+    state.bankId = id;
+    state.level = b.level;
+    if (changed) { session = null; quiz = null; }
     save();
     syncLevelButtons();
     showView(currentView);
+    if (changed) toast('已切换到' + b.name);
   }
   /* 主题：手动选择存在 localStorage["cet-theme"]（light/dark 两档），无保存值时跟随系统。
      旧版 state.theme 的 auto/light/dark 三档在首次启动时迁移到新位置。 */
@@ -1290,7 +1498,28 @@
       '<button class="switch' + (hapticsOn ? ' on' : '') + '" id="switch-haptics" type="button" role="switch" aria-checked="' + (hapticsOn ? 'true' : 'false') + '" aria-label="按键震动"><span class="switch-knob"></span></button></div>' +
       '<div style="margin-top:16px"><div class="setting-title">主题颜色</div>' +
       '<div class="setting-desc">换一套配色，按钮的液体流光也会跟着换</div></div>' +
-      '<div class="theme-grid">' + themeCardsHtml + '</div></div>';
+      '<div class="theme-grid">' + themeCardsHtml + '</div></div>' +
+      '<div class="card legal-card"><div class="setting-title">关于本应用</div>' +
+      '<p class="legal-text">我的四六级 · 版本 ' + APP_VERSION + '</p>' +
+      '<p class="legal-text">一款大学英语四级 / 六级背单词与刷题应用：四个词库（四级精选、六级精选、四级完整、六级完整）可切换背诵，带生疏词与艾宾浩斯复习、刷题、每日短文与打卡统计。学习进度保存在本机，联网时自动更新词库与拉取每日短文，没网照常用本地词库。</p></div>' +
+      '<div class="card legal-card"><div class="setting-title">权限说明</div>' +
+      '<p class="legal-text">本应用只申请以下两项权限：</p>' +
+      '<p class="legal-text">· 联网：检查并更新词库、拉取每日短文、播放单词发音、获取近义词 / 相关短语 / 单词联想数据。无网络时使用本地词库与缓存，核心背词功能不受影响。</p>' +
+      '<p class="legal-text">· 震动：点击按钮时的轻微震动反馈，可在上方「按键震动」开关中随时关闭。</p>' +
+      '<p class="legal-text">除此之外，本应用不申请通讯录、位置、相机、麦克风、相册、文件等任何其他权限。</p></div>' +
+      '<div class="card legal-card"><div class="setting-title">隐私政策</div>' +
+      '<p class="legal-text">本应用不注册账号，不收集姓名、手机号等个人身份信息，不接入广告、统计分析或第三方追踪服务。</p>' +
+      '<p class="legal-text">学习进度、打卡记录与各项设置只保存在本机（浏览器 / 应用本地存储）中，不上传到任何服务器；卸载应用或清除应用数据即可删除。</p>' +
+      '<p class="legal-text">联网功能仅用于：从 GitHub 检查词库更新；从 GitHub Pages 拉取每日短文与单词扩展数据；向有道词典请求单词发音与词典扩展内容。这些请求只包含所查询的单词本身，不包含个人身份信息。网络服务提供方可能按其自身政策记录常规访问日志。</p></div>' +
+      '<div class="card legal-card"><div class="setting-title">用户协议</div>' +
+      '<p class="legal-text">本应用供个人学习使用。词库、释义、例句与发音来自下述开源来源与在线词典服务，仅供学习参考，可能存在错漏，不保证与考试内容完全一致，也不保证考试结果。</p>' +
+      '<p class="legal-text">请勿将本应用用于任何违法用途。应用功能与内容可能随版本更新而调整；继续使用即表示接受更新后的说明。</p></div>' +
+      '<div class="card legal-card"><div class="setting-title">开源许可声明</div>' +
+      '<p class="legal-text">· 四级精选词库（2607 词）来自开源项目 TypeWords（github.com/zyronon/TypeWords），遵循 GPL-3.0 协议。</p>' +
+      '<p class="legal-text">· 六级精选词库（2345 词）来自开源项目 qwerty-learner（github.com/Kaiyiwing/qwerty-learner），遵循 MIT 协议。</p>' +
+      '<p class="legal-text">· 四级完整词库（4025 词）与六级完整词库（5278 词）的收词范围按《全国大学英语四、六级考试大纲（2016 年修订版）》附录词表整理，转录数据来自 exam-data/CETVocabulary（github.com/exam-data/CETVocabulary），中文释义主要来自 ECDICT（github.com/skywind3000/ECDICT）。</p>' +
+      '<p class="legal-text">· 单词发音与近义词 / 相关短语 / 单词联想数据来自有道词典在线服务。</p>' +
+      '<p class="legal-text">· 安卓应用框架 Capacitor（capacitorjs.com）遵循 MIT 协议。</p></div>';
     document.getElementById('btn-settings-back').addEventListener('click', function () { showView('me'); });
     var sw = document.getElementById('switch-haptics');
     if (sw) sw.addEventListener('click', function () { toggleHaptics(); renderSettings(); });
@@ -1659,6 +1888,7 @@
   }
 
   function renderLearnDone() {
+    stopAudio();
     screen = 'learn-done';
     var total = session ? session.total : 0;
     var known = session ? session.knownMarks : 0;
@@ -1677,8 +1907,10 @@
   }
 
   /* ---------- 单词详情页（点「认识」或「不认识」后都进入，点「下一个」才继续） ---------- */
-  function renderWordDetail(w, fromLearn, known, kind) {
+  var detailBackView = 'bank'; // 非背词详情的返回去向：'bank' 词库页 | 'today' 今日页短文
+  function renderWordDetail(w, fromLearn, known, kind, backView) {
     screen = fromLearn ? 'learn-detail' : 'detail-bank';
+    if (!fromLearn) detailBackView = backView === 'today' ? 'today' : 'bank';
     var doneWords = 0, totalWords = 0;
     if (fromLearn && session) {
       doneWords = sessionDoneTotal();
@@ -1723,7 +1955,7 @@
     if (fromLearn) {
       document.getElementById('btn-detail-next').addEventListener('click', function () { nextLearnCard(); });
     } else {
-      document.getElementById('btn-detail-back').addEventListener('click', function () { showView('bank'); });
+      document.getElementById('btn-detail-back').addEventListener('click', function () { showView(detailBackView); });
     }
     if (fromLearn) animateCardSoft($('.detail-card'));
     else animatePage(true);
@@ -2015,6 +2247,7 @@
   }
 
   function renderQuizResult() {
+    stopAudio();
     screen = 'quiz-result';
     submitQuizRound();
     var total = quiz.questions.length;
@@ -2051,23 +2284,17 @@
   var bankVisible = 200;
   var bankOpenKey = null;
   function bankCategories() {
-    return [
-      { id: 'cet4-core', name: '四级精选词库', level: 'cet4', core: true,
-        entries: WORDS.cet4 || [], desc: '背词和刷题正在用的四级词库' },
-      { id: 'cet6-core', name: '六级精选词库', level: 'cet6', core: true,
-        entries: WORDS.cet6 || [], desc: '背词和刷题正在用的六级词库' },
-      { id: 'cet4-full', name: '四级完整词库', level: 'cet4', core: false,
-        entries: WORDS.cet4Full || [], desc: '官方大纲四级全部词汇' },
-      { id: 'cet6-full', name: '六级完整词库', level: 'cet6', core: false,
-        entries: WORDS.cet6Full || [], desc: '官方大纲全部词汇，含四级词汇和六级新增词' }
-    ];
+    return BANKS.map(function (b) {
+      return { id: b.id, name: b.name, short: b.short, level: b.level, core: b.core,
+        progKey: b.progKey, entries: WORDS[b.wordsKey] || [], desc: b.desc };
+    });
   }
-  function statusOf(w, level) {
-    var p = peekLevel(level || state.level, w.word);
-    if (!p || !p.seen) return { tone: 'new', label: '未学' };
-    if (p.unfamiliar) {
+  function statusOf(w, progKey) {
+    var p = peekLevel(progKey || currentBank().progKey, w.word);
+    if (p && p.unfamiliar) {
       return { tone: 'unfamiliar', label: p.removeProg >= 1 ? '生疏 · 再对 1 次移出' : '生疏' };
     }
+    if (!p || !p.seen) return { tone: 'new', label: '未学' };
     if (p.stage >= MAX_STAGE) return { tone: 'mastered', label: '已掌握' };
     return { tone: 'learning', label: '学习中 · ' + p.stage + '/' + MAX_STAGE };
   }
@@ -2076,7 +2303,7 @@
     category.entries.forEach(function (entry) {
       if (seen[entry.word]) return;
       seen[entry.word] = true;
-      var p = peekLevel(category.level, entry.word);
+      var p = peekLevel(category.progKey, entry.word);
       if (p && p.seen) learned += 1;
     });
     return learned;
@@ -2088,9 +2315,16 @@
     categories.forEach(function (c) { if (c.id === bankCategoryId) category = c; });
     if (!category) {
       screen = 'bank-cats';
+      var curBank = currentBank();
       app.innerHTML =
         '<h2>词库</h2>' +
-        '<p class="subtitle">四个词库，点开任意一个看里面的单词。完整词库按《全国大学英语四、六级考试大纲（2016年修订版）》词表收录。</p>' +
+        '<p class="subtitle">四个词库都可以选作正在背的词库，背词、刷题、今日进度都跟随所选词库，每库进度各自保留。完整词库按《全国大学英语四、六级考试大纲（2016年修订版）》词表收录。</p>' +
+        '<div class="card"><div class="setting-title">当前背诵词库</div>' +
+        '<div class="setting-desc">正在背：' + esc(curBank.name) + '，点下面任意一个即可切换</div>' +
+        '<div class="tag-row bank-switch-row">' + categories.map(function (c) {
+          return '<button class="chip' + (c.id === curBank.id ? ' active' : '') + '" type="button" data-bank-switch="' + c.id + '" ' +
+            'aria-pressed="' + (c.id === curBank.id ? 'true' : 'false') + '">' + esc(c.short) + '</button>';
+        }).join('') + '</div></div>' +
         '<div class="bank-cat-grid">' + categories.map(function (c) {
           return '<button class="glass-card bank-cat-card" type="button" data-category="' + c.id + '" ' +
             'aria-label="打开' + esc(c.name) + '，共 ' + c.entries.length + ' 词">' +
@@ -2099,10 +2333,13 @@
             '<span class="bank-cat-count">' + c.entries.length + '<small> 词</small></span>' +
             '<span class="bank-cat-desc">' + esc(c.desc) + '</span>' +
             '<span class="bank-cat-tags">' +
-              (c.core && c.level === state.level ? '<span class="badge status-learning">正在背</span>' : '') +
+              (c.id === curBank.id ? '<span class="badge status-learning">正在背</span>' : '') +
               '<span class="badge status-new">已学 ' + learnedInCategory(c) + ' 词</span>' +
             '</span></button>';
         }).join('') + '</div>';
+      $all('[data-bank-switch]').forEach(function (btn) {
+        btn.addEventListener('click', function () { setBank(btn.getAttribute('data-bank-switch')); });
+      });
       $all('.bank-cat-card').forEach(function (card) {
         card.addEventListener('click', function () {
           bankCategoryId = card.getAttribute('data-category');
@@ -2120,10 +2357,8 @@
     screen = 'bank-list';
 
     var query = bankQuery.trim().toLowerCase();
-    var studyWords = {};
-    bankOf(category.level).forEach(function (entry) { studyWords[entry.word] = true; });
     var list = category.entries.filter(function (w) {
-      var tone = statusOf(w, category.level).tone;
+      var tone = statusOf(w, category.progKey).tone;
       if (bankFilter === 'unfamiliar' && tone !== 'unfamiliar') return false;
       if (bankFilter === 'new' && tone !== 'new') return false;
       if (bankFilter === 'learning' && tone !== 'learning') return false;
@@ -2134,8 +2369,8 @@
     });
     var shown = list.slice(0, bankVisible);
     var rows = shown.map(function (w, index) {
-      var p = peekLevel(category.level, w.word);
-      var st = statusOf(w, category.level);
+      var p = peekLevel(category.progKey, w.word);
+      var st = statusOf(w, category.progKey);
       var key = w.word + '#' + index;
       var open = bankOpenKey === key;
       var statusChip = '<span class="badge status-' + st.tone + '">' + esc(st.label) + '</span>';
@@ -2147,12 +2382,9 @@
       } else if (p && p.unfamiliar) {
         progressLine = '<div class="bank-progress">生疏（已复习对 ' + (p.removeProg || 0) + '/2 次，再对 ' + (UNFAMILIAR_CLEAR - (p.removeProg || 0)) + ' 次移出）</div>';
       }
-      var action = studyWords[w.word]
-        ? '<div class="btn-row"><button class="btn ghost toggle-unfamiliar" type="button" data-word="' + esc(w.word) + '" ' +
-          'aria-label="' + (p && p.unfamiliar ? '把 ' + esc(w.word) + ' 移出生疏名单' : '把 ' + esc(w.word) + ' 标记为生疏') + '">' +
-          (p && p.unfamiliar ? '移出生疏名单' : '标记为生疏') + '</button></div>'
-        : '<p class="bank-lookup-note">这个词不在' + (category.level === 'cet4' ? '四级' : '六级') +
-          '精选词库里，背词时不会出现，可以在这里查。</p>';
+      var action = '<div class="btn-row"><button class="btn ghost toggle-unfamiliar" type="button" data-word="' + esc(w.word) + '" ' +
+        'aria-label="' + (p && p.unfamiliar ? '把 ' + esc(w.word) + ' 移出生疏名单' : '把 ' + esc(w.word) + ' 标记为生疏') + '">' +
+        (p && p.unfamiliar ? '移出生疏名单' : '标记为生疏') + '</button></div>';
       return '<div class="word-row" data-word="' + esc(w.word) + '" data-open-key="' + esc(key) + '">' +
         '<div class="row-top"><span class="w">' + esc(w.word) + ' ' + statusChip + '</span>' +
         '<span class="ph">' + esc(w.phonetic || '') + '</span></div>' +
@@ -2172,6 +2404,9 @@
       '<button class="btn ghost bank-back" id="btn-bank-back" type="button" aria-label="返回词库分类">‹ 全部词库</button>' +
       '<h2>' + esc(category.name) + '</h2>' +
       '<p class="subtitle">共 ' + category.entries.length + ' 词 · ' + esc(category.desc) + '，点开任意词看释义。</p>' +
+      (category.id === currentBank().id
+        ? '<button class="btn block" type="button" disabled>正在背这个词库</button>'
+        : '<button class="btn block" id="btn-set-bank" type="button">设为正在背的词库</button>') +
       '<div class="card"><div class="search-wrap"><span class="search-icon">⌕</span>' +
         '<input type="search" id="bank-search" aria-label="搜索单词或中文释义" placeholder="搜索单词或中文释义…" value="' +
         esc(bankQuery) + '" autocomplete="off"></div>' +
@@ -2185,6 +2420,8 @@
           bankVisible + ' 个，共 ' + list.length + ' 个">显示更多（已显示 ' + bankVisible + ' / ' + list.length + '）</button>'
         : '');
     document.getElementById('btn-bank-back').addEventListener('click', backToBankCats);
+    var setBankBtn = document.getElementById('btn-set-bank');
+    if (setBankBtn) setBankBtn.addEventListener('click', function () { setBank(category.id); });
     $all('.chip[data-f]').forEach(function (c) {
       c.addEventListener('click', function () {
         bankFilter = c.getAttribute('data-f');
@@ -2212,7 +2449,7 @@
     $all('.toggle-unfamiliar').forEach(function (b) {
       b.addEventListener('click', function (ev) {
         ev.stopPropagation();
-        var p = progLevel(category.level, b.getAttribute('data-word'));
+        var p = progLevel(category.progKey, b.getAttribute('data-word'));
         if (p.unfamiliar) { p.unfamiliar = false; p.removeProg = 0; }
         else { p.unfamiliar = true; p.removeProg = 0; }
         save();
@@ -2247,6 +2484,7 @@
   }, true);
   /* 安卓返回键/返回手势接管（Capacitor App 插件；浏览器里无此插件则不生效） */
   initBackButton();
+  initAudioLifecycle();
   // 旧版 state.theme 三档迁移到 localStorage["cet-theme"]（仅当新位置无值时）
   (function migrateTheme() {
     if (!lsThemeGet() && state.theme && (state.theme === 'light' || state.theme === 'dark')) {
@@ -2309,12 +2547,23 @@
       learnedCount: learnedCount,
       bankCategories: bankCategories,
       renderBank: renderBank,
+      setBank: setBank,
+      setLevel: setLevel,
+      currentBank: currentBank,
+      openArticleWord: openArticleWord,
+      findWordEntry: findWordEntry,
+      getBankId: function () { return state.bankId; },
       handleBack: handleBack,
       getScreen: function () { return screen; },
       animatePage: animatePage,
       navSlideDirection: navSlideDirection,
       animateCardSoft: animateCardSoft,
-      renderSettings: renderSettings
+      renderSettings: renderSettings,
+      playWordAudio: playWordAudio,
+      playSingleAccent: playSingleAccent,
+      stopAudio: stopAudio,
+      initAudioLifecycle: initAudioLifecycle,
+      audioState: function () { return { gen: audioGen, playing: !!audioPromise, key: audioKey }; }
     };
   } catch (e) {}
 })();
