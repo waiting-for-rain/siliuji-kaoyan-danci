@@ -23,6 +23,9 @@
    v1.8：修复详情页贴底「下一个」按钮横向溢出屏幕；其余功能不变。
    v1.9：词库页改为四大类（四级/六级精选 + 四级/六级完整官方词库），
    点进分类才看单词，类内可搜索、筛选、分页显示更多；背词和刷题仍用精选词库。
+   v1.10：切屏约 0.2 秒淡入上滑转场（减少动态效果时自动关）；按下任何按钮
+   一记约 8 毫秒轻震；安卓返回键/手势在应用内生效——背词/刷题中途返回或点 ✕
+   先弹退出确认框，词库分类里返回直接回四大类列表，背完/答完返回不弹框。
    计数口径（与空间的区别，见 README）：每词每天只计一次、每轮每词只进一阶，
    35 个新词指 35 个不同的词，艾宾浩斯每天最多进一阶。 */
 (function () {
@@ -858,10 +861,112 @@
     }).join('');
   }
 
+  /* ---------- 切屏转场 / 按键震动 / 返回键 ----------
+     screen 记录当前屏，供返回键判断：today | quiz-setup | bank-cats | bank-list |
+     me | learn | learn-detail | learn-done | learn-empty | quiz | quiz-result |
+     quiz-empty | detail-bank。各 render 函数负责更新。 */
+  var screen = 'today';
+  var pageAnimTimer = null;
+  /* full=true 为全屏页（背词/单词详情/刷题），用更淡稍慢的转场 */
+  function animatePage(full) {
+    var el = document.getElementById('app');
+    if (!el) return;
+    el.classList.remove('page-enter');
+    el.classList.remove('page-enter-full');
+    void el.offsetWidth; // 强制回流，让动画可重播
+    el.classList.add('page-enter');
+    if (full) el.classList.add('page-enter-full');
+    if (pageAnimTimer) clearTimeout(pageAnimTimer);
+    // 动画结束后摘掉类名，避免后续局部重渲染（如词库搜索）整页再动画
+    pageAnimTimer = setTimeout(function () {
+      el.classList.remove('page-enter');
+      el.classList.remove('page-enter-full');
+    }, 400);
+  }
+  /* 按下任何按钮一记约 8 毫秒轻震（安卓 WebView 需 VIBRATE 权限，已在清单声明） */
+  function buzz() {
+    try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) {}
+  }
+  /* 退出确认弹框：背词/刷题中途按返回或点 ✕ 时弹出，防误触丢掉这一组 */
+  var exitDialogKind = null; // 'learn' | 'quiz' | null
+  function openExitDialog(kind) {
+    closeExitDialog();
+    exitDialogKind = kind;
+    var isLearn = kind === 'learn';
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.id = 'exit-modal';
+    overlay.innerHTML =
+      '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="exit-modal-title">' +
+      '<div class="modal-title" id="exit-modal-title">' + (isLearn ? '退出背词？' : '退出刷题？') + '</div>' +
+      '<p class="modal-text">' + (isLearn
+        ? '这一组还没背完，确定要退出吗？'
+        : '这一轮还没答完，中途退出不记录成绩。确定要退出吗？') + '</p>' +
+      '<div class="btn-row">' +
+      '<button class="btn secondary" id="btn-exit-cancel" type="button">' + (isLearn ? '继续背词' : '继续刷题') + '</button>' +
+      '<button class="btn danger" id="btn-exit-confirm" type="button">退出</button>' +
+      '</div></div>';
+    document.body.appendChild(overlay);
+    document.getElementById('btn-exit-cancel').addEventListener('click', closeExitDialog);
+    document.getElementById('btn-exit-confirm').addEventListener('click', function () {
+      var k = exitDialogKind;
+      closeExitDialog();
+      if (k === 'learn') exitLearnMode();
+      else { quiz = null; renderQuizSetup(); animatePage(); }
+    });
+    overlay.addEventListener('click', function (ev) { if (ev.target === overlay) closeExitDialog(); });
+    var cancelBtn = document.getElementById('btn-exit-cancel');
+    if (cancelBtn && cancelBtn.focus) cancelBtn.focus();
+  }
+  function closeExitDialog() {
+    exitDialogKind = null;
+    var m = document.getElementById('exit-modal');
+    if (m && m.parentNode) m.parentNode.removeChild(m);
+  }
+  function backToBankCats() {
+    bankCategoryId = null;
+    bankFilter = 'all';
+    bankQuery = '';
+    bankVisible = 200;
+    bankOpenKey = null;
+    renderBank();
+    window.scrollTo(0, 0);
+    animatePage();
+  }
+  function exitApp() {
+    try {
+      var cap = window.Capacitor;
+      if (cap && cap.Plugins && cap.Plugins.App && cap.Plugins.App.exitApp) cap.Plugins.App.exitApp();
+    } catch (e) {}
+  }
+  /* 安卓返回键/返回手势（Capacitor App 插件 backButton 事件）：
+     背词/刷题中途先弹确认框；词库分类里直接回四大类列表；
+     背完/答完等完成页直接走；顶层页先回今日页，今日页再按才退出应用。 */
+  function handleBack() {
+    if (exitDialogKind) { closeExitDialog(); return; }
+    if (screen === 'learn' || screen === 'learn-detail') { openExitDialog('learn'); return; }
+    if (screen === 'quiz') { openExitDialog('quiz'); return; }
+    if (screen === 'bank-list') { backToBankCats(); return; }
+    if (screen === 'detail-bank') { showView('bank'); return; }
+    if (screen === 'learn-done' || screen === 'learn-empty' || screen === 'quiz-result') { showView('today'); return; }
+    if (screen === 'quiz-empty') { showView('quiz'); return; }
+    if (currentView !== 'today') { showView('today'); return; }
+    exitApp();
+  }
+  function initBackButton() {
+    try {
+      var cap = window.Capacitor;
+      if (cap && cap.Plugins && cap.Plugins.App && cap.Plugins.App.addListener) {
+        cap.Plugins.App.addListener('backButton', function () { handleBack(); });
+      }
+    } catch (e) {}
+  }
+
   /* ---------- 视图切换 ---------- */
   var currentView = 'today';
   var app = document.getElementById('app');
   function showView(name, resetBank) {
+    closeExitDialog();
     currentView = name;
     if (name === 'bank' && resetBank) {
       bankCategoryId = null;
@@ -882,6 +987,7 @@
     else if (name === 'bank') renderBank();
     else if (name === 'me') renderMe();
     window.scrollTo(0, 0);
+    animatePage();
   }
 
   function levelName() { return state.level === 'cet4' ? '四级' : '六级'; }
@@ -941,6 +1047,7 @@
 
   /* ---------- 今日页 ---------- */
   function renderToday() {
+    screen = 'today';
     var t = todayStr();
     var rec = dayRec(t);
     var nw = newWordsToday();
@@ -997,6 +1104,7 @@
   /* ---------- 「我的」页：学习总览 + 每日目标设置 ---------- */
   var editingTargets = false;
   function renderMe() {
+    screen = 'me';
     var t = todayStr();
     var rec = dayRec(t);
     var lc = learnedCount(), mc = masteredCount(), uc = unfamiliarCount(), total = bank().length;
@@ -1095,6 +1203,7 @@
     return session;
   }
   function startDaily() {
+    closeExitDialog();
     var t = todayStr();
     var rec = dayRec(t);
     var due = dueWords();
@@ -1115,10 +1224,12 @@
       .slice(0, newCap)
       .forEach(function (w) { items.push({ w: w, kind: 'new' }); });
     if (!items.length) {
+      screen = 'learn-empty';
       app.innerHTML = '<h2>背词 · ' + levelName() + '</h2><div class="card empty">' +
         '今日任务已经完成了，明天再来，或者去刷一组题巩固一下。' +
         '</div><button class="btn secondary block" id="btn-back-today">回今日页</button>';
       document.getElementById('btn-back-today').addEventListener('click', function () { showView('today'); });
+      animatePage();
       return;
     }
     buildSession(items, '今日学习');
@@ -1126,6 +1237,7 @@
     nextLearnCard();
   }
   function startUnfamiliarReview() {
+    closeExitDialog();
     var list = unfamiliarWords();
     if (!list.length) { toast('现在没有生疏词，背过的词都还记得不错。'); return; }
     var items = shuffle(list).map(function (w) { return { w: w, kind: 'unfamiliar' }; });
@@ -1286,12 +1398,13 @@
       th.addEventListener('click', function () { toggleTheme(); });
     }
     var ex = document.getElementById('btn-learn-exit');
-    if (ex) ex.addEventListener('click', function () { exitLearnMode(); });
+    if (ex) ex.addEventListener('click', function () { openExitDialog('learn'); });
   }
 
   function renderLearnCard() {
     var w = session.current;
     if (!w) { renderLearnDone(); return; }
+    screen = 'learn';
     var s = sessionState(w.word);
     app.innerHTML =
       learnHeaderHtml(esc(groupTitleLine())) +
@@ -1321,9 +1434,15 @@
     bindLearnHeader();
     var card = document.getElementById('card');
     card.addEventListener('click', function () {
-      var flipped = $('.back', card).style.display !== 'none';
+      var back = $('.back', card);
+      var flipped = back.style.display !== 'none';
       $('.front', card).style.display = flipped ? '' : 'none';
-      $('.back', card).style.display = flipped ? 'none' : '';
+      back.style.display = flipped ? 'none' : '';
+      if (!flipped) {
+        back.classList.remove('reveal-soft');
+        void back.offsetWidth;
+        back.classList.add('reveal-soft');
+      }
     });
     function bindAudioPill(id, type) {
       var el = document.getElementById(id);
@@ -1337,6 +1456,7 @@
     bindAudioPill('btn-audio-uk', 1);
     document.getElementById('btn-known').addEventListener('click', function () { answerLearn(true); });
     document.getElementById('btn-unknown').addEventListener('click', function () { answerLearn(false); });
+    animatePage(true);
     // 每次出现自动播放发音：先美式，后英式
     playWordAudio(w.word);
   }
@@ -1402,6 +1522,7 @@
   }
 
   function renderLearnDone() {
+    screen = 'learn-done';
     var total = session ? session.total : 0;
     var known = session ? session.knownMarks : 0;
     var unknown = session ? session.unknownMarks : 0;
@@ -1414,11 +1535,13 @@
     document.body.classList.remove('in-learn');
     session = null;
     syncStreakPill();
+    animatePage();
     document.getElementById('btn-done-back').addEventListener('click', function () { showView('today'); });
   }
 
   /* ---------- 单词详情页（点「认识」或「不认识」后都进入，点「下一个」才继续） ---------- */
   function renderWordDetail(w, fromLearn, known, kind) {
+    screen = fromLearn ? 'learn-detail' : 'detail-bank';
     var doneWords = 0, totalWords = 0;
     if (fromLearn && session) {
       doneWords = sessionDoneTotal();
@@ -1465,6 +1588,7 @@
     } else {
       document.getElementById('btn-detail-back').addEventListener('click', function () { showView('bank'); });
     }
+    animatePage(true);
     // 详情页每次打开自动播放发音：先美式，后英式
     playWordAudio(w.word);
     // 联网获取近义词 / 短语 / 联想（有缓存用缓存，没网或拉不到就留空，绝不编造）
@@ -1539,6 +1663,7 @@
   /* ---------- 刷题 ---------- */
   var quiz = null; // { questions, idx, correct, wrongList, scope, type }
   function renderQuizSetup() {
+    screen = 'quiz-setup';
     var uc = unfamiliarCount();
     var lc = learnedCount();
     var total = bank().length;
@@ -1616,13 +1741,16 @@
   }
 
   function startQuiz(scope, type, size) {
+    closeExitDialog();
     var pool;
     if (scope === 'unfamiliar') {
       pool = unfamiliarWords();
       if (pool.length < 4) {
+        screen = 'quiz-empty';
         app.innerHTML = '<h2>刷题</h2><div class="card empty">这个范围里只有 ' + pool.length + ' 个词，至少需要 4 个才能出题。先去背一组新词吧。</div>' +
           '<button class="btn secondary block" id="btn-q-back">返回</button>';
-        document.getElementById('btn-q-back').addEventListener('click', renderQuizSetup);
+        document.getElementById('btn-q-back').addEventListener('click', function () { renderQuizSetup(); animatePage(); });
+        animatePage();
         return;
       }
     } else if (scope === 'learned') {
@@ -1648,6 +1776,7 @@
   }
 
   function renderQuestion() {
+    screen = 'quiz';
     var q = quiz.questions[quiz.idx];
     var typeLabel = q.type === 'en2cn' ? '看英文，选中文释义' : '看中文，选英文单词';
     var opts = q.options.map(function (o, i) {
@@ -1679,13 +1808,14 @@
       if (quiz.idx >= quiz.questions.length) renderQuizResult();
       else renderQuestion();
     });
-    document.getElementById('btn-quiz-exit').addEventListener('click', function () { quiz = null; renderQuizSetup(); });
+    document.getElementById('btn-quiz-exit').addEventListener('click', function () { openExitDialog('quiz'); });
     if (q.type === 'en2cn') {
       document.getElementById('btn-q-audio-us').addEventListener('click', function () { playSingleAccent(q.word.word, 2); });
       document.getElementById('btn-q-audio-uk').addEventListener('click', function () { playSingleAccent(q.word.word, 1); });
       // 看英选中的题每次出现自动播放发音：先美式，后英式（看中选英不播，避免泄露答案）
       playWordAudio(q.word.word);
     }
+    animatePage(true);
   }
 
   function answerQuiz(btn) {
@@ -1747,6 +1877,7 @@
   }
 
   function renderQuizResult() {
+    screen = 'quiz-result';
     submitQuizRound();
     var total = quiz.questions.length;
     var wrong = total - quiz.correct;
@@ -1772,6 +1903,7 @@
     var qw = document.getElementById('btn-quiz-wrong');
     if (qw) qw.addEventListener('click', function () { startQuiz('unfamiliar', 'mixed', 10); });
     document.getElementById('btn-quiz-today').addEventListener('click', function () { showView('today'); });
+    animatePage();
   }
 
   /* ---------- 词库 ---------- */
@@ -1817,6 +1949,7 @@
     var category = null;
     categories.forEach(function (c) { if (c.id === bankCategoryId) category = c; });
     if (!category) {
+      screen = 'bank-cats';
       app.innerHTML =
         '<h2>词库</h2>' +
         '<p class="subtitle">四个词库，点开任意一个看里面的单词。完整词库按《全国大学英语四、六级考试大纲（2016年修订版）》词表收录。</p>' +
@@ -1841,10 +1974,12 @@
           bankOpenKey = null;
           renderBank();
           window.scrollTo(0, 0);
+          animatePage();
         });
       });
       return;
     }
+    screen = 'bank-list';
 
     var query = bankQuery.trim().toLowerCase();
     var studyWords = {};
@@ -1911,15 +2046,7 @@
         ? '<button class="btn ghost block bank-more" id="btn-bank-more" type="button" aria-label="显示更多单词，已显示 ' +
           bankVisible + ' 个，共 ' + list.length + ' 个">显示更多（已显示 ' + bankVisible + ' / ' + list.length + '）</button>'
         : '');
-    document.getElementById('btn-bank-back').addEventListener('click', function () {
-      bankCategoryId = null;
-      bankFilter = 'all';
-      bankQuery = '';
-      bankVisible = 200;
-      bankOpenKey = null;
-      renderBank();
-      window.scrollTo(0, 0);
-    });
+    document.getElementById('btn-bank-back').addEventListener('click', backToBankCats);
     $all('.chip[data-f]').forEach(function (c) {
       c.addEventListener('click', function () {
         bankFilter = c.getAttribute('data-f');
@@ -1968,6 +2095,16 @@
   $all('.nav-btn').forEach(function (b) {
     b.addEventListener('click', function () { showView(b.getAttribute('data-view'), true); });
   });
+  /* 按下任何按钮一记轻震（委托监听，含动态渲染的按钮；禁用按钮不震） */
+  document.addEventListener('pointerdown', function (ev) {
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    var btn = t.closest('button, [role="button"]');
+    if (!btn || btn.disabled) return;
+    buzz();
+  }, true);
+  /* 安卓返回键/返回手势接管（Capacitor App 插件；浏览器里无此插件则不生效） */
+  initBackButton();
   // 旧版 state.theme 三档迁移到 localStorage["cet-theme"]（仅当新位置无值时）
   (function migrateTheme() {
     if (!lsThemeGet() && state.theme && (state.theme === 'light' || state.theme === 'dark')) {
@@ -2023,7 +2160,10 @@
       masteredCount: masteredCount,
       learnedCount: learnedCount,
       bankCategories: bankCategories,
-      renderBank: renderBank
+      renderBank: renderBank,
+      handleBack: handleBack,
+      getScreen: function () { return screen; },
+      animatePage: animatePage
     };
   } catch (e) {}
 })();
