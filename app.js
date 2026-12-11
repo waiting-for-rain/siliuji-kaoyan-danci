@@ -72,7 +72,8 @@
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var UNFAMILIAR_CLEAR = 2; // 生疏移出：复习语境连续答对 2 次
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.15';
+  var APP_VERSION = '1.16';
+  var DICT_WORD_COUNT = 36556; // 英汉词典（data/dict.js，ECDICT 裁剪）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
   function $(sel, el) { return (el || document).querySelector(sel); }
@@ -1381,6 +1382,7 @@
     if (screen === 'settings-legal') { renderSettings(); return; }
     if (screen === 'settings') { showView('me'); return; }
     if (screen === 'bank-list') { backToBankCats(); return; }
+    if (screen === 'dict') { backFromDict(); return; }
     if (screen === 'detail-bank') { showView(detailBackView); return; }
     if (screen === 'learn-done' || screen === 'learn-empty' || screen === 'quiz-result') { showView('today'); return; }
     if (screen === 'quiz-empty') { showView('quiz'); return; }
@@ -1410,6 +1412,8 @@
       bankQuery = '';
       bankVisible = 200;
       bankOpenKey = null;
+      dictQuery = '';
+      dictOpenWord = null;
     }
     document.body.classList.remove('in-learn');
     syncStreakPill();
@@ -1626,7 +1630,7 @@
   var LEGAL_PAGES = [
     { id: 'about', title: '关于本应用', body: '<div class="card legal-card">' +
       '<p class="legal-text">我的四六级 · 版本 ' + APP_VERSION + '</p>' +
-      '<p class="legal-text">一款大学英语四级 / 六级背单词与刷题应用：四个词库（四级精选、六级精选、四级完整、六级完整）可切换背诵，带生疏词与艾宾浩斯复习、刷题、每日短文与打卡统计。学习进度保存在本机，联网时自动更新词库与拉取每日短文，没网照常用本地词库。</p></div>' },
+      '<p class="legal-text">一款大学英语四级 / 六级背单词与刷题应用：四个词库（四级精选、六级精选、四级完整、六级完整）可切换背诵，另有英汉词典可查词，带生疏词与艾宾浩斯复习、刷题、每日短文与打卡统计。学习进度保存在本机，联网时自动更新词库与拉取每日短文，没网照常用本地词库。</p></div>' },
     { id: 'permissions', title: '权限说明', body: '<div class="card legal-card">' +
       '<p class="legal-text">本应用只申请以下两项权限：</p>' +
       '<p class="legal-text">· 联网：检查并更新词库、拉取每日短文、播放单词发音、获取近义词 / 相关短语 / 单词联想数据。无网络时使用本地词库与缓存，核心背词功能不受影响。</p>' +
@@ -1643,6 +1647,7 @@
       '<p class="legal-text">· 四级精选词库（2607 词）来自开源项目 TypeWords（github.com/zyronon/TypeWords），遵循 GPL-3.0 协议。</p>' +
       '<p class="legal-text">· 六级精选词库（2345 词）来自开源项目 qwerty-learner（github.com/Kaiyiwing/qwerty-learner），遵循 MIT 协议。</p>' +
       '<p class="legal-text">· 四级完整词库（4025 词）与六级完整词库（5278 词）的收词范围按《全国大学英语四、六级考试大纲（2016 年修订版）》附录词表整理，转录数据来自 exam-data/CETVocabulary（github.com/exam-data/CETVocabulary），中文释义主要来自 ECDICT（github.com/skywind3000/ECDICT）。</p>' +
+      '<p class="legal-text">· 英汉词典（' + DICT_WORD_COUNT + ' 词）来自开源英汉词典 ECDICT（github.com/skywind3000/ECDICT），遵循 MIT 协议。</p>' +
       '<p class="legal-text">· 单词发音与近义词 / 相关短语 / 单词联想数据来自有道词典在线服务。</p>' +
       '<p class="legal-text">· 安卓应用框架 Capacitor（capacitorjs.com）遵循 MIT 协议。</p></div>' }
   ];
@@ -2531,7 +2536,7 @@
       var curBank = currentBank();
       app.innerHTML =
         '<h2>词库</h2>' +
-        '<p class="subtitle">点卡片看单词，点「背这个词库」直接切换正在背的词库；背词、刷题、今日进度自动跟随，每库进度各自保留。完整词库按《全国大学英语四、六级考试大纲（2016年修订版）》词表收录。</p>' +
+        '<p class="subtitle">点卡片看单词，点「背这个词库」直接切换正在背的词库；背词、刷题、今日进度自动跟随，每库进度各自保留。完整词库按《全国大学英语四、六级考试大纲（2016年修订版）》词表收录。英汉词典可查 ' + DICT_WORD_COUNT + ' 词。</p>' +
         '<div class="bank-cat-grid">' + categories.map(function (c) {
           var isCur = c.id === curBank.id;
           return '<div class="glass-card bank-cat-card' + (isCur ? ' is-current' : '') + '" data-category="' + c.id + '">' +
@@ -2549,14 +2554,26 @@
               ? '<button class="btn bank-cat-switch" type="button" data-bank-switch="' + c.id + '" aria-pressed="true" disabled>正在背这个词库</button>'
               : '<button class="btn secondary bank-cat-switch" type="button" data-bank-switch="' + c.id + '" aria-pressed="false">背这个词库</button>') +
             '</div>';
-        }).join('') + '</div>';
+        }).join('') + '</div>' +
+        '<div class="glass-card bank-cat-card dict-cat-card" id="dict-cat-card">' +
+        '<button class="bank-cat-open" type="button" id="dict-cat-open" ' +
+        'aria-label="打开英汉词典查词，共 ' + DICT_WORD_COUNT + ' 词">' +
+        '<span class="bank-cat-head"><span class="bank-cat-name">英汉词典</span>' +
+        '<span class="bank-cat-arrow" aria-hidden="true">›</span></span>' +
+        '<span class="bank-cat-count">' + DICT_WORD_COUNT + '<small> 词</small></span>' +
+        '<span class="bank-cat-desc">开源英汉词典 ECDICT，输入英文或中文查词，带音标、释义与发音，离线可用</span>' +
+        '</button>' +
+        '<button class="btn bank-cat-switch" type="button" id="dict-cat-btn">查单词</button>' +
+        '</div>';
+      document.getElementById('dict-cat-open').addEventListener('click', openDict);
+      document.getElementById('dict-cat-btn').addEventListener('click', openDict);
       $all('[data-bank-switch]').forEach(function (btn) {
         btn.addEventListener('click', function (ev) {
           ev.stopPropagation();
           setBank(btn.getAttribute('data-bank-switch'));
         });
       });
-      $all('.bank-cat-card').forEach(function (card) {
+      $all('.bank-cat-card[data-category]').forEach(function (card) {
         card.addEventListener('click', function (ev) {
           if (ev.target && ev.target.closest && ev.target.closest('[data-bank-switch]')) return;
           bankCategoryId = card.getAttribute('data-category');
@@ -2681,6 +2698,166 @@
     });
   }
 
+  /* ---------- 英汉词典（查词，v1.16） ----------
+     数据 data/dict.js：开源英汉词典 ECDICT（MIT）裁剪的 36556 词，
+     条目为 [单词, 音标, 中文释义] 并按字母序排列。首次打开查词页才懒加载，
+     不拖慢启动；英文前缀搜索走二分查找，包含/中文搜索线性扫描，均即时返回。
+     词典只用于查词，不参与背词/刷题/进度，四个背诵词库不受影响。 */
+  var dictEntries = null; // 加载完成后的条目数组
+  var dictLoading = null; // 加载中的 Promise（防重复注入脚本）
+  var dictQuery = '';
+  var dictOpenWord = null;
+  var dictTimer = null;
+  function loadDict() {
+    if (dictEntries) return Promise.resolve(dictEntries);
+    if (window.CET_DICT && window.CET_DICT.length) {
+      dictEntries = window.CET_DICT;
+      return Promise.resolve(dictEntries);
+    }
+    if (dictLoading) return dictLoading;
+    dictLoading = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = 'data/dict.js';
+      s.onload = function () {
+        dictLoading = null;
+        if (window.CET_DICT && window.CET_DICT.length) {
+          dictEntries = window.CET_DICT;
+          resolve(dictEntries);
+        } else {
+          reject(new Error('dict empty'));
+        }
+      };
+      s.onerror = function () { dictLoading = null; reject(new Error('dict load failed')); };
+      document.head.appendChild(s);
+    });
+    return dictLoading;
+  }
+  function dictSearch(q) {
+    var query = String(q || '').trim().toLowerCase();
+    if (!query || !dictEntries) return [];
+    var list = dictEntries, out = [], seen = {}, i, e;
+    if (/^[a-z]/.test(query)) {
+      // 二分找前缀区间起点，再顺序取前缀命中（精确词天然排最前）
+      var lo = 0, hi = list.length;
+      while (lo < hi) {
+        var mid = (lo + hi) >> 1;
+        if (list[mid][0] < query) lo = mid + 1; else hi = mid;
+      }
+      for (i = lo; i < list.length && out.length < 80; i++) {
+        e = list[i];
+        if (e[0].indexOf(query) !== 0) break;
+        out.push(e); seen[e[0]] = 1;
+      }
+      // 前缀命中不够时补包含命中（如查 "port" 也能看到 "airport"）
+      if (out.length < 80) {
+        for (i = 0; i < list.length && out.length < 80; i++) {
+          e = list[i];
+          if (!seen[e[0]] && e[0].indexOf(query) !== -1) { out.push(e); seen[e[0]] = 1; }
+        }
+      }
+    } else {
+      // 中文反查：释义包含即命中
+      for (i = 0; i < list.length && out.length < 80; i++) {
+        e = list[i];
+        if (e[2].indexOf(query) !== -1) out.push(e);
+      }
+    }
+    return out;
+  }
+  function dictResultsHtml() {
+    if (!dictEntries) return '<div class="card empty">正在加载词典…</div>';
+    if (!dictQuery.trim()) {
+      return '<div class="card empty">输入英文单词或中文释义开始查词，共 ' + dictEntries.length + ' 词，离线可用。</div>';
+    }
+    var results = dictSearch(dictQuery);
+    if (!results.length) {
+      return '<div class="card empty">词典里没有查到「' + esc(dictQuery.trim()) + '」。</div>';
+    }
+    return '<p class="bank-result-count">' + results.length + ' 个结果' +
+      (results.length >= 80 ? '（只显示前 80 个，输入更完整可缩小范围）' : '') + '</p>' +
+      results.map(function (e) {
+        var open = dictOpenWord === e[0];
+        return '<div class="word-row dict-row" data-word="' + esc(e[0]) + '">' +
+          '<div class="row-top"><span class="w">' + esc(e[0]) + '</span>' +
+          '<span class="ph">' + esc(e[1] || '') + '</span></div>' +
+          '<div class="detail" style="display:' + (open ? '' : 'none') + '">' +
+          '<div class="m dict-meaning">' + esc(e[2]).replace(/\n/g, '<br>') + '</div>' +
+          '<div class="btn-row dict-audio">' +
+          '<button class="btn ghost dict-play" type="button" data-accent="2" data-word="' + esc(e[0]) + '">美式发音</button>' +
+          '<button class="btn ghost dict-play" type="button" data-accent="1" data-word="' + esc(e[0]) + '">英式发音</button>' +
+          '</div></div></div>';
+      }).join('');
+  }
+  function bindDictRows() {
+    $all('.dict-row').forEach(function (row) {
+      row.addEventListener('click', function (ev) {
+        if (ev.target && ev.target.closest && ev.target.closest('.dict-play')) return;
+        var w = row.getAttribute('data-word');
+        var opening = dictOpenWord !== w;
+        dictOpenWord = opening ? w : null;
+        $all('.dict-row').forEach(function (r) {
+          var d = $('.detail', r);
+          if (d) d.style.display = r.getAttribute('data-word') === dictOpenWord ? '' : 'none';
+        });
+        if (opening) playWordAudio(w);
+        else stopAudio();
+      });
+    });
+    $all('.dict-play').forEach(function (b) {
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        playSingleAccent(b.getAttribute('data-word'), +b.getAttribute('data-accent'));
+      });
+    });
+  }
+  function openDict() {
+    dictQuery = '';
+    dictOpenWord = null;
+    renderDict();
+    window.scrollTo(0, 0);
+    animatePage();
+  }
+  function backFromDict() {
+    stopAudio();
+    backToBankCats();
+  }
+  function renderDict() {
+    screen = 'dict';
+    app.innerHTML =
+      '<button class="btn ghost bank-back" id="btn-dict-back" type="button" aria-label="返回词库分类">‹ 全部词库</button>' +
+      '<h2>英汉词典</h2>' +
+      '<p class="subtitle">开源英汉词典 ECDICT 收录 ' + DICT_WORD_COUNT + ' 词，输入英文看释义、输入中文反查英文，点开单词听发音。</p>' +
+      '<div class="card"><div class="search-wrap"><span class="search-icon">⌕</span>' +
+      '<input type="search" id="dict-search" aria-label="查单词" placeholder="输入英文单词或中文释义…" value="' +
+      esc(dictQuery) + '" autocomplete="off"></div></div>' +
+      '<div id="dict-results">' + dictResultsHtml() + '</div>';
+    document.getElementById('btn-dict-back').addEventListener('click', backFromDict);
+    var input = document.getElementById('dict-search');
+    input.addEventListener('input', function () {
+      dictQuery = input.value;
+      dictOpenWord = null;
+      if (dictTimer) clearTimeout(dictTimer);
+      // 只刷新结果区，不整页重渲染，输入焦点与光标不丢
+      dictTimer = setTimeout(function () {
+        if (screen !== 'dict') return;
+        var box = document.getElementById('dict-results');
+        if (box) { box.innerHTML = dictResultsHtml(); bindDictRows(); }
+      }, 60);
+    });
+    bindDictRows();
+    if (!dictEntries) {
+      loadDict().then(function () {
+        if (screen !== 'dict') return;
+        var box = document.getElementById('dict-results');
+        if (box) { box.innerHTML = dictResultsHtml(); bindDictRows(); }
+      }).catch(function () {
+        if (screen !== 'dict') return;
+        var box = document.getElementById('dict-results');
+        if (box) box.innerHTML = '<div class="card empty">词典加载失败，返回后重新打开本页再试。</div>';
+      });
+    }
+  }
+
   /* ---------- 启动 ---------- */
   document.getElementById('btn-cet4').addEventListener('click', function () { setLevel('cet4'); });
   document.getElementById('btn-cet6').addEventListener('click', function () { setLevel('cet6'); });
@@ -2767,6 +2944,10 @@
       learnedCount: learnedCount,
       bankCategories: bankCategories,
       renderBank: renderBank,
+      renderDict: renderDict,
+      dictSearch: dictSearch,
+      loadDict: loadDict,
+      dictCount: function () { return dictEntries ? dictEntries.length : 0; },
       setBank: setBank,
       setLevel: setLevel,
       currentBank: currentBank,

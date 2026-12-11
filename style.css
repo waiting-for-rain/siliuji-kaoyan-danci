@@ -883,6 +883,10 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
 .bank-addition { margin: 0 0 8px; }
 .bank-lookup-note { margin: 12px 0 0; color: var(--dim); font-size: 13px; line-height: 1.55; }
 .bank-more { margin: 4px 0 16px; }
+.dict-cat-card { margin-top: 12px; }
+.dict-meaning { line-height: 1.65; }
+.dict-audio { margin-top: 10px; }
+#dict-results .bank-result-count { margin: 0 0 8px; }
 
 .badge {
   display: inline-block;
