@@ -18,6 +18,8 @@
    短文未出时先显示最近一篇已发布的，再不行用缓存，最后显示三态提示，绝不编造。
    v1.6：今日页板块顺序调整——今日进度（含开始背词/继续背词按钮）排最上面，
    其后依次是生疏词、最近 7 天，今日短文整段移到今日页最底部；其余功能不变。
+   v1.7：修复今日页生疏词标题与按钮横向挤压溢出；认识/不认识按钮固定在
+   背词页底部；背词页与单词详情页顶部避开手机状态栏；其余功能不变。
    计数口径（与空间的区别，见 README）：每词每天只计一次、每轮每词只进一阶，
    35 个新词指 35 个不同的词，艾宾浩斯每天最多进一阶。 */
 (function () {
@@ -944,7 +946,7 @@
     if (uc > 0) {
       unfamiliarSec = '<div class="card unfamiliar-sec" aria-label="生疏词">' +
         '<div class="unfamiliar-head"><h3 style="margin:0">生疏词 · ' + uc + ' 个</h3>' +
-        '<button class="btn danger block shrink-0" id="btn-review-unfamiliar" type="button">复习生疏词</button></div>' +
+        '<button class="btn danger unfamiliar-review-btn" id="btn-review-unfamiliar" type="button">复习生疏词</button></div>' +
         '<p class="muted">背过的词里错过 1 次的都在这里，会自动加入今日学习一起背，也可以单独复习一遍。在复习中答对 2 次就能移出，中间再错一次要重新计数。</p>' +
         '</div>';
     }
@@ -1300,7 +1302,7 @@
           '<div class="example-cn">' + esc(w.example_cn) + '</div>' : '') +
         '</div>' +
       '</div>' +
-      '<div class="btn-row">' +
+      '<div class="btn-row learn-actions">' +
         '<button class="btn danger-ghost" id="btn-unknown">✕ 不认识</button>' +
         '<button class="btn" id="btn-known">✓ 认识</button>' +
       '</div>';

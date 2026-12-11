@@ -1,4 +1,4 @@
-/* 我的四六级 — 样式 v1.5：ColorOS 17 风格 + 磨砂玻璃 + 液体流动按钮
+/* 我的四六级 — 样式 v1.7：ColorOS 17 风格 + 磨砂玻璃 + 液体流动按钮
    主色：系统蓝 #2f6bff（暗色 #5b8cff）；四蓝光晕 #00BFFF / #6495ED / #87CEFA / #4682B4
    液体流动：红 #ff4054 → 橙 #ff7a3d → 金 #ffb020 → 品红 #d94fd0 → 紫 #7b5cff → 深天蓝 #00bfff → 矢车菊蓝 #6495ED，11 秒循环 */
 :root {
@@ -327,8 +327,8 @@ p { margin: 6px 0; }
 }
 .btn.block { display: block; width: 100%; margin: 8px 0; text-align: center; }
 .btn:disabled { opacity: 0.45; cursor: default; }
-.btn-row { display: flex; gap: 10px; margin-top: 12px; }
-.btn-row .btn { flex: 1; }
+.btn-row { display: flex; gap: 10px; margin-top: 12px; min-width: 0; }
+.btn-row .btn { flex: 1 1 0; min-width: 0; max-width: 100%; }
 .text-btn {
   border: 0;
   background: transparent;
@@ -497,12 +497,42 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
 }
 .phrase-row:last-child { border-bottom: 0; }
 .phrase-row .ph-tr { color: var(--dim); text-align: right; flex: none; max-width: 55%; }
-.detail-next { position: sticky; bottom: 16px; }
+.detail-next {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  z-index: 20;
+  width: auto;
+  max-width: 640px;
+  margin: 0 auto;
+}
 
-/* 生疏区 */
-.unfamiliar-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.unfamiliar-head h3 { color: var(--vermillion); }
-.unfamiliar-sec .btn.danger { padding: 8px 16px; font-size: 14px; }
+/* 生疏区：标题可占剩余空间，按钮按内容宽度收缩；窄屏时允许换行，绝不横向溢出 */
+.unfamiliar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  width: 100%;
+  min-width: 0;
+}
+.unfamiliar-head h3 {
+  color: var(--vermillion);
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.unfamiliar-sec .unfamiliar-review-btn {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 14px;
+  white-space: nowrap;
+}
 
 /* ---------- 测验 ---------- */
 .quiz-head { display: flex; align-items: center; gap: 8px; padding: 6px 4px; }
@@ -625,6 +655,18 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
 .article-body .hl { color: var(--accent); font-weight: 700; }
 .article-body .chip { cursor: default; }
 
-/* 背词全屏页：隐藏全局顶栏与底栏 */
+/* 背词全屏页：隐藏全局顶栏与底栏；顶部补状态栏安全区，答题按钮固定贴底 */
 body.in-learn .topbar, body.in-learn .bottomnav { display: none; }
-body.in-learn .app { padding-bottom: 24px; }
+body.in-learn .app {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 14px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 104px);
+}
+body.in-learn .learn-actions {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  z-index: 20;
+  max-width: 640px;
+  margin: 0 auto;
+}
