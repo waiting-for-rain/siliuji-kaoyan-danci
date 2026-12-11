@@ -33,6 +33,8 @@
    localStorage["cet-palette"]、震动存 localStorage["cet-haptics"]，
    首帧由 index.html 内联脚本恢复。背词卡片切换为柔和淡入上滑过渡
    （九成以上不透明度、只挪几像素、减少动态效果时自动关）。
+   v1.14：选择词库统一在「词库」栏目完成（分类卡片内一键切换，今日/刷题不再放
+   选择入口）；响应优化（单遍统计、抽样代替全量洗牌、搜索索引缓存）；
    计数口径（与空间的区别，见 README）：每词每天只计一次、每轮每词只进一阶，
    35 个新词指 35 个不同的词，艾宾浩斯每天最多进一阶。 */
 (function () {
@@ -65,7 +67,7 @@
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var UNFAMILIAR_CLEAR = 2; // 生疏移出：复习语境连续答对 2 次
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.13';
+  var APP_VERSION = '1.14';
 
   /* ---------- 小工具 ---------- */
   function $(sel, el) { return (el || document).querySelector(sel); }
@@ -91,6 +93,17 @@
       var t = a[i]; a[i] = a[j]; a[j] = t;
     }
     return a;
+  }
+  /* 只抽 n 个时用部分 Fisher-Yates：大词库（5278 词）不必整表洗牌，
+     点开始背词/刷题的响应更快；结果仍是均匀随机抽样。 */
+  function sample(arr, n) {
+    var a = arr.slice();
+    var m = Math.min(Math.max(0, n), a.length);
+    for (var i = 0; i < m; i++) {
+      var j = i + Math.floor(Math.random() * (a.length - i));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a.slice(0, m);
   }
 
   /* ---------- 状态（localStorage） ---------- */
@@ -999,8 +1012,7 @@
   // 今日新词：还没学过的，随机抽取（数量 = 每日新词目标 − 今天已学新词）
   function newWordsToday() {
     var cap = Math.max(0, state.targets.newWords - dayRec(todayStr()).newDone);
-    return shuffle(bank().filter(function (w) { var p = peek(w.word); return !p || !p.seen; }))
-      .slice(0, cap);
+    return sample(bank().filter(function (w) { var p = peek(w.word); return !p || !p.seen; }), cap);
   }
   // 到期复习：已学、未掌握（stage < 6）、复习日 <= 今天；生疏词在前，其后按复习日升序（最逾期的先）
   function dueWords() {
@@ -1049,6 +1061,24 @@
   }
   function masteredCount() {
     return bank().filter(function (w) { var p = peek(w.word); return p && p.stage >= MAX_STAGE; }).length;
+  }
+  /* 当前词库四项计数单遍扫完：今日/刷题/我的页渲染时不再对大词库
+     反复 filter（此前一页要扫 3-4 遍），切换页面响应更快。 */
+  function bankCounts() {
+    var words = bank();
+    var prog = state.progress[currentBank().progKey] || {};
+    var t = todayStr();
+    var c = { total: words.length, learned: 0, mastered: 0, unfamiliar: 0, due: 0 };
+    for (var i = 0; i < words.length; i++) {
+      var p = prog[words[i].word];
+      if (!p) continue;
+      if (p.unfamiliar) c.unfamiliar += 1;
+      if (!p.seen) continue;
+      c.learned += 1;
+      if (p.stage >= MAX_STAGE) c.mastered += 1;
+      else if (p.next && p.next <= t) c.due += 1;
+    }
+    return c;
   }
   /* 最近 7 天柱状图（今日页与「我的」页共用） */
   function weekBarsHtml() {
@@ -1356,14 +1386,13 @@
     screen = 'today';
     var t = todayStr();
     var rec = dayRec(t);
-    var nw = newWordsToday();
-    var dw = dueWords();
-    var uc = unfamiliarCount();
+    var counts = bankCounts();
+    var uc = counts.unfamiliar;
     function pct(a, b) { return b > 0 ? Math.min(100, Math.round(a / b * 100)) : 0; }
-    var lc = learnedCount(), total = bank().length;
+    var lc = counts.learned, total = counts.total;
     var done = allDone();
     var chips = '<div class="tag-row">' +
-      '<span class="chip static">待复习 ' + dw.length + ' 词</span>' +
+      '<span class="chip static">待复习 ' + counts.due + ' 词</span>' +
       '<span class="chip static">生疏 ' + uc + ' 词</span>' +
       (rec.quizTotal > 0 ? '<span class="chip static">今日刷题 ' + rec.quizTotal + ' 题 · 对 ' + rec.quizCorrect + '</span>' : '') +
       '</div>';
@@ -1378,9 +1407,9 @@
     app.innerHTML =
       '<h2>' + esc(t) + ' · ' + levelName() + ' · 今日</h2>' +
       '<div class="card stat-trio"><div class="trio">' +
-        '<div class="trio-item"><div class="num">' + rec.newDone + '<span class="num-suffix"> / ' + state.targets.newWords + '</span></div><div class="label">今日单词</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(rec.newDone, state.targets.newWords) + '%;background:var(--accent)"></div></div></div>' +
-        '<div class="trio-item"><div class="num">' + rec.reviewDone + '<span class="num-suffix"> / ' + state.targets.review + '</span></div><div class="label">今日复习</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(rec.reviewDone, state.targets.review) + '%;background:var(--sky)"></div></div></div>' +
-        '<div class="trio-item"><div class="num">' + lc + '<span class="num-suffix"> / ' + total + '</span></div><div class="label">已学单词</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(lc, total) + '%;background:var(--cornflower)"></div></div></div>' +
+        '<div class="trio-item"><div class="num">' + rec.newDone + '<span class="num-suffix"> / ' + state.targets.newWords + '</span></div><div class="label">今日单词</div><div class="bar-track"><div class="bar-fill" style="transform:scaleX(' + (pct(rec.newDone, state.targets.newWords) / 100) + ');background:var(--accent)"></div></div></div>' +
+        '<div class="trio-item"><div class="num">' + rec.reviewDone + '<span class="num-suffix"> / ' + state.targets.review + '</span></div><div class="label">今日复习</div><div class="bar-track"><div class="bar-fill" style="transform:scaleX(' + (pct(rec.reviewDone, state.targets.review) / 100) + ');background:var(--sky)"></div></div></div>' +
+        '<div class="trio-item"><div class="num">' + lc + '<span class="num-suffix"> / ' + total + '</span></div><div class="label">已学单词</div><div class="bar-track"><div class="bar-fill" style="transform:scaleX(' + (pct(lc, total) / 100) + ');background:var(--cornflower)"></div></div></div>' +
       '</div></div>' +
       '<div class="card">' +
         '<button class="btn block" id="btn-start-daily"' + (done ? ' disabled' : '') + '>' +
@@ -1413,7 +1442,8 @@
     screen = 'me';
     var t = todayStr();
     var rec = dayRec(t);
-    var lc = learnedCount(), mc = masteredCount(), uc = unfamiliarCount(), total = bank().length;
+    var counts = bankCounts();
+    var lc = counts.learned, mc = counts.mastered, uc = counts.unfamiliar, total = counts.total;
     var week = last7();
     var weekTotal = week.reduce(function (s, d) { return s + d.total; }, 0);
     var quizHtml = rec.quizTotal > 0
@@ -1593,8 +1623,7 @@
       items.push({ w: w, kind: (p && p.unfamiliar) ? 'unfamiliar' : 'review' });
     });
     var newCap = Math.max(0, state.targets.newWords - rec.newDone);
-    shuffle(bank().filter(function (w) { var p = peek(w.word); return (!p || !p.seen) && !(p && p.unfamiliar); }))
-      .slice(0, newCap)
+    sample(bank().filter(function (w) { var p = peek(w.word); return (!p || !p.seen) && !(p && p.unfamiliar); }), newCap)
       .forEach(function (w) { items.push({ w: w, kind: 'new' }); });
     if (!items.length) {
       screen = 'learn-empty';
@@ -1724,7 +1753,7 @@
       statHtml('需要复习的', revDone, revTotal) +
       '</div>' +
       '<div class="bar-track" role="progressbar" aria-label="学习进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '">' +
-      '<div class="bar-fill" style="width:' + pct + '%;background:var(--cornflower)"></div></div></div>';
+      '<div class="bar-fill" style="transform:scaleX(' + (pct / 100) + ');background:var(--cornflower)"></div></div></div>';
   }
   function groupTitleLine() {
     var totalGroups = session.groups.length;
@@ -2034,9 +2063,10 @@
   var quiz = null; // { questions, idx, correct, wrongList, scope, type }
   function renderQuizSetup() {
     screen = 'quiz-setup';
-    var uc = unfamiliarCount();
-    var lc = learnedCount();
-    var total = bank().length;
+    var counts = bankCounts();
+    var uc = counts.unfamiliar;
+    var lc = counts.learned;
+    var total = counts.total;
     app.innerHTML =
       '<h2>刷题 · ' + levelName() + '</h2>' +
       '<div class="card"><p class="muted" style="margin-top:0">四选一，答错的词会进「生疏」名单，可以只练生疏词；在复习里答对 2 次后移出。</p>' +
@@ -2130,14 +2160,30 @@
     }
     var count = Math.min(size || QUIZ_SIZE, pool.length);
     var all = bank();
-    var picked = shuffle(pool).slice(0, count);
+    var picked = sample(pool, count);
     var questions = picked.map(function (w) {
       var t = type === 'mixed' ? (Math.random() < 0.5 ? 'en2cn' : 'cn2en') : type;
       var stem, answer, key;
       if (t === 'en2cn') { stem = w.word; answer = w.meaning; key = 'meaning'; }
       else { stem = w.meaning; answer = w.word; key = 'word'; }
-      var distract = shuffle(all.filter(function (x) { return x.word !== w.word; }))
-        .slice(0, 3).map(function (x) { return x[key]; });
+      // 干扰项随机抽下标即可，不再为每道题整表 filter+洗牌（大词库出题更快）
+      var distract = [];
+      var usedIdx = {};
+      var guard = 0;
+      while (distract.length < 3 && guard < 60 && all.length > 1) {
+        guard += 1;
+        var di = Math.floor(Math.random() * all.length);
+        if (usedIdx[di]) continue;
+        usedIdx[di] = 1;
+        var cand = all[di];
+        if (cand.word === w.word || cand[key] === answer || distract.indexOf(cand[key]) !== -1) continue;
+        distract.push(cand[key]);
+      }
+      if (distract.length < 3) {
+        for (var fi = 0; fi < all.length && distract.length < 3; fi++) {
+          if (all[fi].word !== w.word && all[fi][key] !== answer && distract.indexOf(all[fi][key]) === -1) distract.push(all[fi][key]);
+        }
+      }
       var options = shuffle([answer].concat(distract));
       return { word: w, type: t, stem: stem, answer: answer, options: options, picked: null };
     });
@@ -2158,7 +2204,7 @@
       '<div class="quiz-head"><span class="quiz-title">刷题 · ' + levelName() + '</span>' +
       '<span class="quiz-count">' + (quiz.idx + 1) + ' / ' + quiz.questions.length + ' · 已对 ' + quiz.correct + '</span>' +
       '<button class="icon-btn" id="btn-quiz-exit" type="button" title="退出刷题">✕</button></div>' +
-      '<div class="quiz-progress"><div class="quiz-progress-fill" style="width:' + pctQ + '%"></div></div>' +
+      '<div class="quiz-progress"><div class="quiz-progress-fill" style="transform:scaleX(' + (pctQ / 100) + ')"></div></div>' +
       '<div class="card"><div class="q-type">' + typeLabel + '</div>' +
       '<div class="q-stem ' + (q.type === 'en2cn' ? headwordSizeClass(q.stem, 'md') : 'q-stem-cn') + '">' + esc(q.stem) + '</div>' +
       (q.type === 'en2cn'
@@ -2283,11 +2329,33 @@
   var bankQuery = '';
   var bankVisible = 200;
   var bankOpenKey = null;
+  var bankCatsCache = null;
   function bankCategories() {
-    return BANKS.map(function (b) {
+    // 分类对象缓存：词库数组引用没变就不重建（联网更新替换数组时自动失效）
+    if (bankCatsCache && bankCatsCache.every(function (c, i) { return c.entries === (WORDS[BANKS[i].wordsKey] || []); })) {
+      return bankCatsCache;
+    }
+    bankCatsCache = BANKS.map(function (b) {
       return { id: b.id, name: b.name, short: b.short, level: b.level, core: b.core,
-        progKey: b.progKey, entries: WORDS[b.wordsKey] || [], desc: b.desc };
+        progKey: b.progKey, entries: WORDS[b.wordsKey] || [], desc: b.desc, _set: null, _search: null };
     });
+    return bankCatsCache;
+  }
+  function categoryWordSet(category) {
+    if (!category._set) {
+      category._set = {};
+      category.entries.forEach(function (e) { category._set[e.word] = 1; });
+    }
+    return category._set;
+  }
+  function categorySearchIndex(category) {
+    // 搜索索引（小写单词 + 释义）只建一次，逐字输入搜索不再对全表反复 toLowerCase
+    if (!category._search) {
+      category._search = category.entries.map(function (w) {
+        return w.word.toLowerCase() + '\n' + String(w.meaning || '');
+      });
+    }
+    return category._search;
   }
   function statusOf(w, progKey) {
     var p = peekLevel(progKey || currentBank().progKey, w.word);
@@ -2299,12 +2367,12 @@
     return { tone: 'learning', label: '学习中 · ' + p.stage + '/' + MAX_STAGE };
   }
   function learnedInCategory(category) {
-    var seen = {}, learned = 0;
-    category.entries.forEach(function (entry) {
-      if (seen[entry.word]) return;
-      seen[entry.word] = true;
-      var p = peekLevel(category.progKey, entry.word);
-      if (p && p.seen) learned += 1;
+    // 只遍历有进度的词（通常远少于词库总量），用缓存词集核对归属
+    var set = categoryWordSet(category);
+    var prog = state.progress[category.progKey] || {};
+    var learned = 0;
+    Object.keys(prog).forEach(function (word) {
+      if (set[word] && prog[word] && prog[word].seen) learned += 1;
     });
     return learned;
   }
@@ -2318,30 +2386,34 @@
       var curBank = currentBank();
       app.innerHTML =
         '<h2>词库</h2>' +
-        '<p class="subtitle">四个词库都可以选作正在背的词库，背词、刷题、今日进度都跟随所选词库，每库进度各自保留。完整词库按《全国大学英语四、六级考试大纲（2016年修订版）》词表收录。</p>' +
-        '<div class="card"><div class="setting-title">当前背诵词库</div>' +
-        '<div class="setting-desc">正在背：' + esc(curBank.name) + '，点下面任意一个即可切换</div>' +
-        '<div class="tag-row bank-switch-row">' + categories.map(function (c) {
-          return '<button class="chip' + (c.id === curBank.id ? ' active' : '') + '" type="button" data-bank-switch="' + c.id + '" ' +
-            'aria-pressed="' + (c.id === curBank.id ? 'true' : 'false') + '">' + esc(c.short) + '</button>';
-        }).join('') + '</div></div>' +
+        '<p class="subtitle">点卡片看单词，点「背这个词库」直接切换正在背的词库；背词、刷题、今日进度自动跟随，每库进度各自保留。完整词库按《全国大学英语四、六级考试大纲（2016年修订版）》词表收录。</p>' +
         '<div class="bank-cat-grid">' + categories.map(function (c) {
-          return '<button class="glass-card bank-cat-card" type="button" data-category="' + c.id + '" ' +
+          var isCur = c.id === curBank.id;
+          return '<div class="glass-card bank-cat-card' + (isCur ? ' is-current' : '') + '" data-category="' + c.id + '">' +
+            '<button class="bank-cat-open" type="button" data-category-open="' + c.id + '" ' +
             'aria-label="打开' + esc(c.name) + '，共 ' + c.entries.length + ' 词">' +
             '<span class="bank-cat-head"><span class="bank-cat-name">' + esc(c.name) + '</span>' +
             '<span class="bank-cat-arrow" aria-hidden="true">›</span></span>' +
             '<span class="bank-cat-count">' + c.entries.length + '<small> 词</small></span>' +
             '<span class="bank-cat-desc">' + esc(c.desc) + '</span>' +
             '<span class="bank-cat-tags">' +
-              (c.id === curBank.id ? '<span class="badge status-learning">正在背</span>' : '') +
+              (isCur ? '<span class="badge status-learning">正在背</span>' : '') +
               '<span class="badge status-new">已学 ' + learnedInCategory(c) + ' 词</span>' +
-            '</span></button>';
+            '</span></button>' +
+            (isCur
+              ? '<button class="btn bank-cat-switch" type="button" data-bank-switch="' + c.id + '" aria-pressed="true" disabled>正在背这个词库</button>'
+              : '<button class="btn secondary bank-cat-switch" type="button" data-bank-switch="' + c.id + '" aria-pressed="false">背这个词库</button>') +
+            '</div>';
         }).join('') + '</div>';
       $all('[data-bank-switch]').forEach(function (btn) {
-        btn.addEventListener('click', function () { setBank(btn.getAttribute('data-bank-switch')); });
+        btn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          setBank(btn.getAttribute('data-bank-switch'));
+        });
       });
       $all('.bank-cat-card').forEach(function (card) {
-        card.addEventListener('click', function () {
+        card.addEventListener('click', function (ev) {
+          if (ev.target && ev.target.closest && ev.target.closest('[data-bank-switch]')) return;
           bankCategoryId = card.getAttribute('data-category');
           bankFilter = 'all';
           bankQuery = '';
@@ -2357,15 +2429,16 @@
     screen = 'bank-list';
 
     var query = bankQuery.trim().toLowerCase();
-    var list = category.entries.filter(function (w) {
-      var tone = statusOf(w, category.progKey).tone;
-      if (bankFilter === 'unfamiliar' && tone !== 'unfamiliar') return false;
-      if (bankFilter === 'new' && tone !== 'new') return false;
-      if (bankFilter === 'learning' && tone !== 'learning') return false;
-      if (bankFilter === 'mastered' && tone !== 'mastered') return false;
+    var rawQuery = bankQuery.trim();
+    var searchIdx = query ? categorySearchIndex(category) : null;
+    var list = category.entries.filter(function (w, wi) {
+      if (bankFilter !== 'all') {
+        var tone = statusOf(w, category.progKey).tone;
+        if (tone !== bankFilter) return false;
+      }
       if (!query) return true;
-      return w.word.toLowerCase().indexOf(query) !== -1 ||
-        String(w.meaning || '').indexOf(bankQuery.trim()) !== -1;
+      var hay = searchIdx[wi];
+      return hay.indexOf(query) !== -1 || hay.indexOf(rawQuery) !== -1;
     });
     var shown = list.slice(0, bankVisible);
     var rows = shown.map(function (w, index) {
@@ -2544,6 +2617,8 @@
       getQuiz: function () { return quiz; },
       renderQuizResult: renderQuizResult,
       masteredCount: masteredCount,
+      bankCounts: bankCounts,
+      sample: sample,
       learnedCount: learnedCount,
       bankCategories: bankCategories,
       renderBank: renderBank,
