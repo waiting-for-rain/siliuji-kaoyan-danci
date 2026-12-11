@@ -31,8 +31,8 @@
    可手动关）与五种可换主题颜色（流光溢彩/青竹金雷/教父酒红/落日熔金/
    樱雪粉紫，只换颜色，按钮液体流光随主题换配色）；主题存
    localStorage["cet-palette"]、震动存 localStorage["cet-haptics"]，
-   首帧由 index.html 内联脚本恢复。背词卡片切换改为从右下角柔和翻页
-   过渡（减少动态效果时自动关）。
+   首帧由 index.html 内联脚本恢复。背词卡片切换为柔和淡入上滑过渡
+   （九成以上不透明度、只挪几像素、减少动态效果时自动关）。
    计数口径（与空间的区别，见 README）：每词每天只计一次、每轮每词只进一阶，
    35 个新词指 35 个不同的词，艾宾浩斯每天最多进一阶。 */
 (function () {
@@ -909,14 +909,20 @@
     if (a < 0 || b < 0 || a === b) return null;
     return b > a ? 'left' : 'right';
   }
-  /* 背词卡片翻页过渡：新卡像从右下角翻过一页那样柔和落定
-     （CSS .card-flip-in，transform-origin 右下角；减少动态效果时关）。
+  /* 背词卡片柔和淡入上滑：九成以上不透明度起、只轻轻上移几像素、缓缓落定
+     （CSS .card-soft-in；减少动态效果时关）。
      只动画卡片本身，顶栏/进度/贴底按钮不动，不闪。 */
-  function animateCardFlip(el) {
+  function animateCardSoft(el) {
     if (!el) return;
-    el.classList.remove('card-flip-in');
+    el.classList.remove('card-soft-in');
     void el.offsetWidth;
-    el.classList.add('card-flip-in');
+    el.classList.add('card-soft-in');
+    // 动画结束后摘类释放 will-change 合成层（令牌防快速连切时误摘新动画）
+    var token = (el._softToken || 0) + 1;
+    el._softToken = token;
+    setTimeout(function () {
+      if (el._softToken === token) el.classList.remove('card-soft-in');
+    }, 450);
   }
   /* ---------- 设置：主题颜色（五套）+ 按键震动开关 ----------
      只存 localStorage 独立键，不进学习状态：主题 cet-palette（默认流光溢彩），
@@ -1546,7 +1552,7 @@
       var flipped = back.style.display !== 'none';
       $('.front', card).style.display = flipped ? '' : 'none';
       back.style.display = flipped ? 'none' : '';
-      if (!flipped) animateCardFlip(card);
+      if (!flipped) animateCardSoft(card);
     });
     function bindAudioPill(id, type) {
       var el = document.getElementById(id);
@@ -1560,7 +1566,7 @@
     bindAudioPill('btn-audio-uk', 1);
     document.getElementById('btn-known').addEventListener('click', function () { answerLearn(true); });
     document.getElementById('btn-unknown').addEventListener('click', function () { answerLearn(false); });
-    animateCardFlip(card);
+    animateCardSoft(card);
     // 每次出现自动播放发音：先美式，后英式
     playWordAudio(w.word);
   }
@@ -1692,7 +1698,7 @@
     } else {
       document.getElementById('btn-detail-back').addEventListener('click', function () { showView('bank'); });
     }
-    if (fromLearn) animateCardFlip($('.detail-card'));
+    if (fromLearn) animateCardSoft($('.detail-card'));
     else animatePage(true);
     // 详情页每次打开自动播放发音：先美式，后英式
     playWordAudio(w.word);
@@ -2280,7 +2286,7 @@
       getScreen: function () { return screen; },
       animatePage: animatePage,
       navSlideDirection: navSlideDirection,
-      animateCardFlip: animateCardFlip,
+      animateCardSoft: animateCardSoft,
       renderSettings: renderSettings
     };
   } catch (e) {}
