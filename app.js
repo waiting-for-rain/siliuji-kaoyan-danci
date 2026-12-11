@@ -20,12 +20,15 @@
    其后依次是生疏词、最近 7 天，今日短文整段移到今日页最底部；其余功能不变。
    v1.7：修复今日页生疏词标题与按钮横向挤压溢出；认识/不认识按钮固定在
    背词页底部；背词页与单词详情页顶部避开手机状态栏；其余功能不变。
+   v1.8：修复详情页贴底「下一个」按钮横向溢出屏幕；其余功能不变。
+   v1.9：词库页改为四大类（四级/六级精选 + 四级/六级完整官方词库），
+   点进分类才看单词，类内可搜索、筛选、分页显示更多；背词和刷题仍用精选词库。
    计数口径（与空间的区别，见 README）：每词每天只计一次、每轮每词只进一阶，
    35 个新词指 35 个不同的词，艾宾浩斯每天最多进一阶。 */
 (function () {
   'use strict';
 
-  var WORDS = window.CET_WORDS || window.WORDS || { cet4: [], cet6: [] };
+  var WORDS = window.CET_WORDS || window.WORDS || { cet4: [], cet6: [], cet4Full: [], cet6Full: [] };
   var STORE_KEY = 'cetwords-v1';
   var INTERVALS = [0, 1, 2, 4, 7, 15, 30]; // 艾宾浩斯六阶段：答对后 stage+1，下次复习在 INTERVALS[新 stage] 天后；stage 6（30 天）= 已掌握
   var MAX_STAGE = 6;
@@ -280,7 +283,7 @@
       });
       if (changed) {
         if (currentView === 'today') renderToday();
-        else if (currentView === 'bank') renderBank('');
+        else if (currentView === 'bank') renderBank();
       }
     }).catch(function () { /* 没缓存或 IndexedDB 不可用：静默用内嵌词库 */ });
   }
@@ -336,7 +339,7 @@
             netInfo.bank = '词库已更新（' + updated.map(function (l) { return l === 'cet4' ? '四级' : '六级'; }).join('、') + '）';
             toast(netInfo.bank);
             if (currentView === 'today') renderToday();
-            else if (currentView === 'bank') renderBank('');
+            else if (currentView === 'bank') renderBank();
           } else if (okCount > 0) {
             netInfo.bank = '词库已是最新';
           } else {
@@ -752,18 +755,20 @@
   /* ---------- 词库与进度 ---------- */
   function bank() { return WORDS[state.level] || []; }
   function bankOf(level) { return WORDS[level] || []; }
-  function peek(word) { return state.progress[state.level][word] || null; }
+  function peekLevel(level, word) { return (state.progress[level] || {})[word] || null; }
+  function peek(word) { return peekLevel(state.level, word); }
   /* 每词进度行（v1.5）：
      stage: 艾宾浩斯阶段 0-6（6 = 已掌握）；next: 下次复习日（YYYY-MM-DD，stage 0 = 当天）
      wrong: 累计错次数；correctCount: 累计答对次数；seenCount: 累计被记录的答题次数
      seen: 是否学过；lastDone: 当天计数日期（每词每天只计一次）
      firstSeen: 首次学到日期（建行时写死，永不更新；旧行用 lastDone 回填）
      unfamiliar: 是否在生疏名单；removeProg: 生疏移出进度（连续复习答对 0/1 次，到 2 即移出） */
-  function prog(word) {
-    var p = state.progress[state.level];
+  function progLevel(level, word) {
+    var p = state.progress[level];
     if (!p[word]) p[word] = { stage: 0, next: '', wrong: 0, mastered: false, seen: false, lastDone: '', firstSeen: '', unfamiliar: false, removeProg: 0, seenCount: 0, correctCount: 0 };
     return p[word];
   }
+  function prog(word) { return progLevel(state.level, word); }
   /* v1.4 -> v1.5 一次性迁移（旧数据在本机保留）：wrong > 0 的词进生疏；
      firstSeen 用 lastDone 回填；seenCount/correctCount 缺失时补 0；
      旧 mastered 标志不再使用，掌握判定改为 stage >= 6 */
@@ -856,8 +861,15 @@
   /* ---------- 视图切换 ---------- */
   var currentView = 'today';
   var app = document.getElementById('app');
-  function showView(name) {
+  function showView(name, resetBank) {
     currentView = name;
+    if (name === 'bank' && resetBank) {
+      bankCategoryId = null;
+      bankFilter = 'all';
+      bankQuery = '';
+      bankVisible = 200;
+      bankOpenKey = null;
+    }
     document.body.classList.remove('in-learn');
     syncStreakPill();
     $all('.nav-btn').forEach(function (b) {
@@ -867,7 +879,7 @@
     });
     if (name === 'today') renderToday();
     else if (name === 'quiz') renderQuizSetup();
-    else if (name === 'bank') renderBank('');
+    else if (name === 'bank') renderBank();
     else if (name === 'me') renderMe();
     window.scrollTo(0, 0);
   }
@@ -1763,9 +1775,25 @@
   }
 
   /* ---------- 词库 ---------- */
+  var bankCategoryId = null; // null = 四类入口；否则为分类 id
   var bankFilter = 'all'; // all | new | learning | mastered | unfamiliar
-  function statusOf(w) {
-    var p = peek(w.word);
+  var bankQuery = '';
+  var bankVisible = 200;
+  var bankOpenKey = null;
+  function bankCategories() {
+    return [
+      { id: 'cet4-core', name: '四级精选词库', level: 'cet4', core: true,
+        entries: WORDS.cet4 || [], desc: '背词和刷题正在用的四级词库' },
+      { id: 'cet6-core', name: '六级精选词库', level: 'cet6', core: true,
+        entries: WORDS.cet6 || [], desc: '背词和刷题正在用的六级词库' },
+      { id: 'cet4-full', name: '四级完整词库', level: 'cet4', core: false,
+        entries: WORDS.cet4Full || [], desc: '官方大纲四级全部词汇' },
+      { id: 'cet6-full', name: '六级完整词库', level: 'cet6', core: false,
+        entries: WORDS.cet6Full || [], desc: '官方大纲全部词汇，含四级词汇和六级新增词' }
+    ];
+  }
+  function statusOf(w, level) {
+    var p = peekLevel(level || state.level, w.word);
     if (!p || !p.seen) return { tone: 'new', label: '未学' };
     if (p.unfamiliar) {
       return { tone: 'unfamiliar', label: p.removeProg >= 1 ? '生疏 · 再对 1 次移出' : '生疏' };
@@ -1773,86 +1801,163 @@
     if (p.stage >= MAX_STAGE) return { tone: 'mastered', label: '已掌握' };
     return { tone: 'learning', label: '学习中 · ' + p.stage + '/' + MAX_STAGE };
   }
+  function learnedInCategory(category) {
+    var seen = {}, learned = 0;
+    category.entries.forEach(function (entry) {
+      if (seen[entry.word]) return;
+      seen[entry.word] = true;
+      var p = peekLevel(category.level, entry.word);
+      if (p && p.seen) learned += 1;
+    });
+    return learned;
+  }
   function renderBank(q) {
-    q = (q || '').trim().toLowerCase();
-    var list = bank();
-    var uc = unfamiliarCount();
-    if (bankFilter === 'unfamiliar') {
-      list = list.filter(function (w) { return statusOf(w).tone === 'unfamiliar'; });
-    } else if (bankFilter === 'new') {
-      list = list.filter(function (w) { return statusOf(w).tone === 'new'; });
-    } else if (bankFilter === 'learning') {
-      list = list.filter(function (w) { return statusOf(w).tone === 'learning'; });
-    } else if (bankFilter === 'mastered') {
-      list = list.filter(function (w) { return statusOf(w).tone === 'mastered'; });
-    }
-    if (q) {
-      list = list.filter(function (w) {
-        return w.word.toLowerCase().indexOf(q) !== -1 || w.meaning.indexOf(q) !== -1;
+    if (typeof q === 'string') bankQuery = q;
+    var categories = bankCategories();
+    var category = null;
+    categories.forEach(function (c) { if (c.id === bankCategoryId) category = c; });
+    if (!category) {
+      app.innerHTML =
+        '<h2>词库</h2>' +
+        '<p class="subtitle">四个词库，点开任意一个看里面的单词。完整词库按《全国大学英语四、六级考试大纲（2016年修订版）》词表收录。</p>' +
+        '<div class="bank-cat-grid">' + categories.map(function (c) {
+          return '<button class="glass-card bank-cat-card" type="button" data-category="' + c.id + '" ' +
+            'aria-label="打开' + esc(c.name) + '，共 ' + c.entries.length + ' 词">' +
+            '<span class="bank-cat-head"><span class="bank-cat-name">' + esc(c.name) + '</span>' +
+            '<span class="bank-cat-arrow" aria-hidden="true">›</span></span>' +
+            '<span class="bank-cat-count">' + c.entries.length + '<small> 词</small></span>' +
+            '<span class="bank-cat-desc">' + esc(c.desc) + '</span>' +
+            '<span class="bank-cat-tags">' +
+              (c.core && c.level === state.level ? '<span class="badge status-learning">正在背</span>' : '') +
+              '<span class="badge status-new">已学 ' + learnedInCategory(c) + ' 词</span>' +
+            '</span></button>';
+        }).join('') + '</div>';
+      $all('.bank-cat-card').forEach(function (card) {
+        card.addEventListener('click', function () {
+          bankCategoryId = card.getAttribute('data-category');
+          bankFilter = 'all';
+          bankQuery = '';
+          bankVisible = 200;
+          bankOpenKey = null;
+          renderBank();
+          window.scrollTo(0, 0);
+        });
       });
+      return;
     }
-    var shown = list.slice(0, 200);
-    var rows = shown.map(function (w) {
-      var p = peek(w.word);
-      var st = statusOf(w);
+
+    var query = bankQuery.trim().toLowerCase();
+    var studyWords = {};
+    bankOf(category.level).forEach(function (entry) { studyWords[entry.word] = true; });
+    var list = category.entries.filter(function (w) {
+      var tone = statusOf(w, category.level).tone;
+      if (bankFilter === 'unfamiliar' && tone !== 'unfamiliar') return false;
+      if (bankFilter === 'new' && tone !== 'new') return false;
+      if (bankFilter === 'learning' && tone !== 'learning') return false;
+      if (bankFilter === 'mastered' && tone !== 'mastered') return false;
+      if (!query) return true;
+      return w.word.toLowerCase().indexOf(query) !== -1 ||
+        String(w.meaning || '').indexOf(bankQuery.trim()) !== -1;
+    });
+    var shown = list.slice(0, bankVisible);
+    var rows = shown.map(function (w, index) {
+      var p = peekLevel(category.level, w.word);
+      var st = statusOf(w, category.level);
+      var key = w.word + '#' + index;
+      var open = bankOpenKey === key;
       var statusChip = '<span class="badge status-' + st.tone + '">' + esc(st.label) + '</span>';
       var progressLine = '';
-      var toggleBtn = '';
       if (p && p.seen) {
         progressLine = '<div class="bank-progress">已背 ' + (p.seenCount || 0) + ' 次 · 答错 ' + (p.wrong || 0) + ' 次' +
           (p.unfamiliar ? ' · 生疏（已复习对 ' + (p.removeProg || 0) + '/2 次，再对 ' + (UNFAMILIAR_CLEAR - (p.removeProg || 0)) + ' 次移出）' : '') +
           (p.stage < MAX_STAGE ? ' · 当前复习间隔：' + STAGE_LABELS[p.stage] : ' · 已走完复习间隔') + '</div>';
-        toggleBtn = '<div class="btn-row"><button class="btn ghost toggle-unfamiliar" type="button" data-word="' + esc(w.word) + '">' +
-          (p.unfamiliar ? '移出生疏名单' : '标记为生疏') + '</button></div>';
       } else if (p && p.unfamiliar) {
         progressLine = '<div class="bank-progress">生疏（已复习对 ' + (p.removeProg || 0) + '/2 次，再对 ' + (UNFAMILIAR_CLEAR - (p.removeProg || 0)) + ' 次移出）</div>';
-        toggleBtn = '<div class="btn-row"><button class="btn ghost toggle-unfamiliar" type="button" data-word="' + esc(w.word) + '">移出生疏名单</button></div>';
       }
-      return '<div class="word-row" data-word="' + esc(w.word) + '">' +
+      var action = studyWords[w.word]
+        ? '<div class="btn-row"><button class="btn ghost toggle-unfamiliar" type="button" data-word="' + esc(w.word) + '" ' +
+          'aria-label="' + (p && p.unfamiliar ? '把 ' + esc(w.word) + ' 移出生疏名单' : '把 ' + esc(w.word) + ' 标记为生疏') + '">' +
+          (p && p.unfamiliar ? '移出生疏名单' : '标记为生疏') + '</button></div>'
+        : '<p class="bank-lookup-note">这个词不在' + (category.level === 'cet4' ? '四级' : '六级') +
+          '精选词库里，背词时不会出现，可以在这里查。</p>';
+      return '<div class="word-row" data-word="' + esc(w.word) + '" data-open-key="' + esc(key) + '">' +
         '<div class="row-top"><span class="w">' + esc(w.word) + ' ' + statusChip + '</span>' +
-        '<span class="ph">' + esc(w.phonetic) + '</span></div>' +
-        '<div class="m">' + esc(w.pos) + ' ' + esc(w.meaning) + '</div>' +
-        '<div class="detail" style="display:none">' + (w.example ? '<div class="ex">' + esc(w.example) + '</div>' +
-        '<div class="ex-cn">' + esc(w.example_cn) + '</div>' : '') +
-        progressLine + toggleBtn + '</div>' +
+        '<span class="ph">' + esc(w.phonetic || '') + '</span></div>' +
+        '<div class="detail" style="display:' + (open ? '' : 'none') + '">' +
+        (w.cet6_addition ? '<p class="bank-addition"><span class="badge status-learning">六级新增词</span></p>' : '') +
+        '<div class="m">' + esc(w.pos || '') + ' ' + esc(w.meaning || '') + '</div>' +
+        (w.example ? '<div class="ex">' + esc(w.example) + '</div>' +
+          '<div class="ex-cn">' + esc(w.example_cn || '') + '</div>' : '') +
+        progressLine + action + '</div>' +
         '</div>';
     }).join('');
+    function filterChip(value, label) {
+      return '<button class="chip' + (bankFilter === value ? ' active' : '') + '" data-f="' + value +
+        '" type="button" aria-pressed="' + (bankFilter === value ? 'true' : 'false') + '">' + label + '</button>';
+    }
     app.innerHTML =
-      '<h2>词库 · ' + levelName() + '（' + bank().length + ' 词）</h2>' +
-      '<div class="card"><div class="tag-row">' +
-        '<button class="chip' + (bankFilter === 'all' ? ' active' : '') + '" data-f="all" type="button">全部</button>' +
-        '<button class="chip' + (bankFilter === 'new' ? ' active' : '') + '" data-f="new" type="button">未学</button>' +
-        '<button class="chip' + (bankFilter === 'learning' ? ' active' : '') + '" data-f="learning" type="button">学习中</button>' +
-        '<button class="chip' + (bankFilter === 'mastered' ? ' active' : '') + '" data-f="mastered" type="button">已掌握</button>' +
-        '<button class="chip' + (bankFilter === 'unfamiliar' ? ' active' : '') + '" data-f="unfamiliar" type="button">生疏（' + uc + '）</button>' +
-      '</div>' +
-      '<div class="search-wrap"><span class="search-icon">⌕</span><input type="search" id="bank-search" placeholder="搜索单词或中文释义…" value="' + esc(q) + '" autocomplete="off"></div></div>' +
-      (list.length ? rows + (list.length > 200 ? '<p class="muted">只显示前 200 个，用搜索缩小范围。</p>' : '') : '<div class="card empty">没有符合条件的词。</div>');
+      '<button class="btn ghost bank-back" id="btn-bank-back" type="button" aria-label="返回词库分类">‹ 全部词库</button>' +
+      '<h2>' + esc(category.name) + '</h2>' +
+      '<p class="subtitle">共 ' + category.entries.length + ' 词 · ' + esc(category.desc) + '，点开任意词看释义。</p>' +
+      '<div class="card"><div class="search-wrap"><span class="search-icon">⌕</span>' +
+        '<input type="search" id="bank-search" aria-label="搜索单词或中文释义" placeholder="搜索单词或中文释义…" value="' +
+        esc(bankQuery) + '" autocomplete="off"></div>' +
+      '<div class="tag-row">' +
+        filterChip('all', '全部') + filterChip('new', '未学') + filterChip('learning', '学习中') +
+        filterChip('mastered', '已掌握') + filterChip('unfamiliar', '生疏') +
+      '</div><p class="bank-result-count">' + list.length + ' 个词</p></div>' +
+      (list.length ? rows : '<div class="card empty">没有符合条件的词。</div>') +
+      (list.length > bankVisible
+        ? '<button class="btn ghost block bank-more" id="btn-bank-more" type="button" aria-label="显示更多单词，已显示 ' +
+          bankVisible + ' 个，共 ' + list.length + ' 个">显示更多（已显示 ' + bankVisible + ' / ' + list.length + '）</button>'
+        : '');
+    document.getElementById('btn-bank-back').addEventListener('click', function () {
+      bankCategoryId = null;
+      bankFilter = 'all';
+      bankQuery = '';
+      bankVisible = 200;
+      bankOpenKey = null;
+      renderBank();
+      window.scrollTo(0, 0);
+    });
     $all('.chip[data-f]').forEach(function (c) {
       c.addEventListener('click', function () {
         bankFilter = c.getAttribute('data-f');
-        renderBank(document.getElementById('bank-search').value);
+        bankVisible = 200;
+        bankOpenKey = null;
+        renderBank();
       });
     });
     var input = document.getElementById('bank-search');
-    input.addEventListener('input', function () { renderBank(input.value); });
+    input.addEventListener('input', function () {
+      bankVisible = 200;
+      bankOpenKey = null;
+      renderBank(input.value);
+    });
     // 搜索后保持焦点与光标
-    if (q) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+    if (bankQuery) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
     $all('.word-row').forEach(function (row) {
       row.addEventListener('click', function () {
+        var key = row.getAttribute('data-open-key');
+        bankOpenKey = bankOpenKey === key ? null : key;
         var d = $('.detail', row);
-        d.style.display = d.style.display === 'none' ? '' : 'none';
+        d.style.display = bankOpenKey === key ? '' : 'none';
       });
     });
     $all('.toggle-unfamiliar').forEach(function (b) {
       b.addEventListener('click', function (ev) {
         ev.stopPropagation();
-        var p = prog(b.getAttribute('data-word'));
+        var p = progLevel(category.level, b.getAttribute('data-word'));
         if (p.unfamiliar) { p.unfamiliar = false; p.removeProg = 0; }
         else { p.unfamiliar = true; p.removeProg = 0; }
         save();
-        renderBank(document.getElementById('bank-search').value);
+        renderBank();
       });
+    });
+    var more = document.getElementById('btn-bank-more');
+    if (more) more.addEventListener('click', function () {
+      bankVisible += 200;
+      renderBank();
     });
   }
 
@@ -1861,7 +1966,7 @@
   document.getElementById('btn-cet6').addEventListener('click', function () { setLevel('cet6'); });
   document.getElementById('btn-theme').addEventListener('click', function () { toggleTheme(); });
   $all('.nav-btn').forEach(function (b) {
-    b.addEventListener('click', function () { showView(b.getAttribute('data-view')); });
+    b.addEventListener('click', function () { showView(b.getAttribute('data-view'), true); });
   });
   // 旧版 state.theme 三档迁移到 localStorage["cet-theme"]（仅当新位置无值时）
   (function migrateTheme() {
@@ -1916,7 +2021,9 @@
       getQuiz: function () { return quiz; },
       renderQuizResult: renderQuizResult,
       masteredCount: masteredCount,
-      learnedCount: learnedCount
+      learnedCount: learnedCount,
+      bankCategories: bankCategories,
+      renderBank: renderBank
     };
   } catch (e) {}
 })();
