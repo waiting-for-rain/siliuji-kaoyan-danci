@@ -7,7 +7,9 @@
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
 <script>
-/* 首屏前应用主题，避免闪烁：手动选择存 localStorage["cet-theme"]，无值跟随系统 */
+/* 首屏前应用深浅模式与主题颜色，避免闪烁：
+   深浅存 localStorage["cet-theme"]（无值跟随系统），
+   主题存 localStorage["cet-palette"]（白名单校验，无值/非法走默认流光溢彩） */
 (function () {
   try {
     var saved = window.localStorage.getItem('cet-theme');
@@ -15,6 +17,10 @@
       (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.style.colorScheme = theme;
+    var palette = window.localStorage.getItem('cet-palette');
+    if (['liuguang', 'qingzhu', 'jiaofu', 'luori', 'yinghua'].indexOf(palette) !== -1) {
+      document.documentElement.setAttribute('data-palette', palette);
+    }
   } catch (e) {}
 })();
 </script>
