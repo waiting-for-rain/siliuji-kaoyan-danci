@@ -874,21 +874,40 @@
      quiz-empty | detail-bank。各 render 函数负责更新。 */
   var screen = 'today';
   var pageAnimTimer = null;
-  /* full=true 为全屏页（背词/单词详情/刷题），用更淡稍慢的转场 */
-  function animatePage(full) {
+  /* full=true 为全屏页（背词/单词详情/刷题），用更淡稍慢的转场；
+     slide='left'|'right' 为底栏四页水平滚动切换（CSS .page-slide-left/right，
+     减少动态效果时关），与普通转场互斥、只加一种。 */
+  function animatePage(full, slide) {
     var el = document.getElementById('app');
     if (!el) return;
     el.classList.remove('page-enter');
     el.classList.remove('page-enter-full');
+    el.classList.remove('page-slide-left');
+    el.classList.remove('page-slide-right');
     void el.offsetWidth; // 强制回流，让动画可重播
-    el.classList.add('page-enter');
-    if (full) el.classList.add('page-enter-full');
+    if (slide === 'left' || slide === 'right') {
+      el.classList.add('page-slide-' + slide);
+    } else {
+      el.classList.add('page-enter');
+      if (full) el.classList.add('page-enter-full');
+    }
     if (pageAnimTimer) clearTimeout(pageAnimTimer);
     // 动画结束后摘掉类名，避免后续局部重渲染（如词库搜索）整页再动画
     pageAnimTimer = setTimeout(function () {
       el.classList.remove('page-enter');
       el.classList.remove('page-enter-full');
-    }, 400);
+      el.classList.remove('page-slide-left');
+      el.classList.remove('page-slide-right');
+    }, 450);
+  }
+  /* 底栏四栏顺序：点到更靠右的栏页面向左滚（'left'），
+     点到更靠左的栏页面向右滚回来（'right'），同栏/未知返回 null（走普通转场）。 */
+  var NAV_ORDER = ['today', 'quiz', 'bank', 'me'];
+  function navSlideDirection(from, to) {
+    var a = NAV_ORDER.indexOf(from);
+    var b = NAV_ORDER.indexOf(to);
+    if (a < 0 || b < 0 || a === b) return null;
+    return b > a ? 'left' : 'right';
   }
   /* 背词卡片翻页过渡：新卡像从右下角翻过一页那样柔和落定
      （CSS .card-flip-in，transform-origin 右下角；减少动态效果时关）。
@@ -1028,7 +1047,7 @@
   /* ---------- 视图切换 ---------- */
   var currentView = 'today';
   var app = document.getElementById('app');
-  function showView(name, resetBank) {
+  function showView(name, resetBank, slide) {
     closeExitDialog();
     currentView = name;
     if (name === 'bank' && resetBank) {
@@ -1050,7 +1069,7 @@
     else if (name === 'bank') renderBank();
     else if (name === 'me') renderMe();
     window.scrollTo(0, 0);
-    animatePage();
+    animatePage(false, slide);
   }
 
   function levelName() { return state.level === 'cet4' ? '四级' : '六级'; }
@@ -1430,40 +1449,20 @@
     renderLearnCard();
   }
 
-  /* 会话内已达标词数（按种类，去重后） */
-  function sessionDoneByKind(kind) {
-    var n = 0;
-    session.list.forEach(function (it) {
-      if (it.kind === kind && isWordDone(it.w.word)) n += 1;
-    });
-    return n;
-  }
-  function sessionTotalByKind(kind) {
-    var n = 0;
-    session.list.forEach(function (it) { if (it.kind === kind) n += 1; });
-    return n;
-  }
+  /* 会话内已完成词数（去重后） */
   function sessionDoneTotal() {
     var n = 0;
     session.list.forEach(function (it) { if (isWordDone(it.w.word)) n += 1; });
     return n;
   }
-  function progressBarRow(label, done, total, color) {
-    if (total <= 0) return '';
-    var pct = Math.min(100, Math.round(done / total * 100));
-    return '<div class="pb-row"><div class="pb-top"><span class="pb-label">' + label + '</span>' +
-      '<span class="pb-num">' + done + ' / ' + total + ' · ' + pct + '%</span></div>' +
-      '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%;background:' + color + '"></div></div></div>';
-  }
+  /* 背词界面只保留一条无标签的总进度条（不分生疏/复习/新词，不显示文字） */
   function sessionProgressHtml() {
-    var u = sessionTotalByKind('unfamiliar'), r = sessionTotalByKind('review'), nw = sessionTotalByKind('new');
-    var html = '<div class="session-progress">' +
-      progressBarRow('生疏词', sessionDoneByKind('unfamiliar'), u, 'var(--vermillion)') +
-      progressBarRow('复习词', sessionDoneByKind('review'), r, 'var(--sky)') +
-      progressBarRow('新词', sessionDoneByKind('new'), nw, 'var(--accent)') +
-      progressBarRow('总进度', sessionDoneTotal(), session.total, 'var(--cornflower)') +
-      '</div>';
-    return html;
+    var total = session.total || 0;
+    var done = sessionDoneTotal();
+    var pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
+    return '<div class="session-progress">' +
+      '<div class="bar-track" role="progressbar" aria-label="学习进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '">' +
+      '<div class="bar-fill" style="width:' + pct + '%;background:var(--cornflower)"></div></div></div>';
   }
   function groupTitleLine() {
     var totalGroups = session.groups.length;
@@ -2199,7 +2198,11 @@
   document.getElementById('btn-cet6').addEventListener('click', function () { setLevel('cet6'); });
   document.getElementById('btn-theme').addEventListener('click', function () { toggleTheme(); });
   $all('.nav-btn').forEach(function (b) {
-    b.addEventListener('click', function () { showView(b.getAttribute('data-view'), true); });
+    b.addEventListener('click', function () {
+      var target = b.getAttribute('data-view');
+      // 按栏位顺序决定水平滚动方向（须在 showView 改 currentView 之前算）
+      showView(target, true, navSlideDirection(currentView, target));
+    });
   });
   /* 按下任何按钮一记轻震（委托监听，含动态渲染的按钮；禁用按钮不震） */
   document.addEventListener('pointerdown', function (ev) {
@@ -2276,6 +2279,7 @@
       handleBack: handleBack,
       getScreen: function () { return screen; },
       animatePage: animatePage,
+      navSlideDirection: navSlideDirection,
       animateCardFlip: animateCardFlip,
       renderSettings: renderSettings
     };
