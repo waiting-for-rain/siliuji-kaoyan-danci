@@ -1442,7 +1442,7 @@
         '<div class="detail-sec" id="sec-phrase"><h3>相关短语</h3><p class="muted">正在整理联想、近义词和相关短语…</p></div>' +
       '</div>' +
       (fromLearn
-        ? '<button class="btn block detail-next" id="btn-detail-next">下一个 ›</button>'
+        ? '<button class="btn detail-next" id="btn-detail-next">下一个 ›</button>'
         : '<button class="btn secondary block" id="btn-detail-back">返回</button>');
     app.innerHTML = html;
     if (fromLearn) sessionProgressHtmlInsert();

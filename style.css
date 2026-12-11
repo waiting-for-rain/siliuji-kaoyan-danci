@@ -497,15 +497,20 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
 }
 .phrase-row:last-child { border-bottom: 0; }
 .phrase-row .ph-tr { color: var(--dim); text-align: right; flex: none; max-width: 55%; }
-.detail-next {
+/* 详情页「下一个」贴底按钮：左右各留 16px，宽度由 left/right 决定（width:auto），
+   max-width 再封一道 calc(100vw - 32px)，任何情况下不横向溢出屏幕。
+   注意不能叠加 .btn.block（width:100% 会盖掉 width:auto 导致按钮右端出屏）。 */
+.btn.detail-next {
   position: fixed;
   left: 16px;
   right: 16px;
   bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
   z-index: 20;
   width: auto;
-  max-width: 640px;
+  max-width: min(640px, calc(100vw - 32px));
   margin: 0 auto;
+  box-sizing: border-box;
+  text-align: center;
 }
 
 /* 生疏区：标题可占剩余空间，按钮按内容宽度收缩；窄屏时允许换行，绝不横向溢出 */
@@ -667,6 +672,8 @@ body.in-learn .learn-actions {
   right: 16px;
   bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
   z-index: 20;
-  max-width: 640px;
+  width: auto;
+  max-width: min(640px, calc(100vw - 32px));
   margin: 0 auto;
+  box-sizing: border-box;
 }
