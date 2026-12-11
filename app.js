@@ -26,6 +26,13 @@
    v1.10：切屏约 0.2 秒淡入上滑转场（减少动态效果时自动关）；按下任何按钮
    一记约 8 毫秒轻震；安卓返回键/手势在应用内生效——背词/刷题中途返回或点 ✕
    先弹退出确认框，词库分类里返回直接回四大类列表，背完/答完返回不弹框。
+   v1.11：「我的」新增设置入口（小字显示当前主题与震动状态），点进独立
+   设置页（左上角返回、返回键/手势退回「我的」）：按键震动开关（默认开，
+   可手动关）与五种可换主题颜色（流光溢彩/青竹金雷/教父酒红/落日熔金/
+   樱雪粉紫，只换颜色，按钮液体流光随主题换配色）；主题存
+   localStorage["cet-palette"]、震动存 localStorage["cet-haptics"]，
+   首帧由 index.html 内联脚本恢复。背词卡片切换改为从右下角柔和翻页
+   过渡（减少动态效果时自动关）。
    计数口径（与空间的区别，见 README）：每词每天只计一次、每轮每词只进一阶，
    35 个新词指 35 个不同的词，艾宾浩斯每天最多进一阶。 */
 (function () {
@@ -863,7 +870,7 @@
 
   /* ---------- 切屏转场 / 按键震动 / 返回键 ----------
      screen 记录当前屏，供返回键判断：today | quiz-setup | bank-cats | bank-list |
-     me | learn | learn-detail | learn-done | learn-empty | quiz | quiz-result |
+     me | settings | learn | learn-detail | learn-done | learn-empty | quiz | quiz-result |
      quiz-empty | detail-bank。各 render 函数负责更新。 */
   var screen = 'today';
   var pageAnimTimer = null;
@@ -883,8 +890,63 @@
       el.classList.remove('page-enter-full');
     }, 400);
   }
-  /* 按下任何按钮一记约 8 毫秒轻震（安卓 WebView 需 VIBRATE 权限，已在清单声明） */
+  /* 背词卡片翻页过渡：新卡像从右下角翻过一页那样柔和落定
+     （CSS .card-flip-in，transform-origin 右下角；减少动态效果时关）。
+     只动画卡片本身，顶栏/进度/贴底按钮不动，不闪。 */
+  function animateCardFlip(el) {
+    if (!el) return;
+    el.classList.remove('card-flip-in');
+    void el.offsetWidth;
+    el.classList.add('card-flip-in');
+  }
+  /* ---------- 设置：主题颜色（五套）+ 按键震动开关 ----------
+     只存 localStorage 独立键，不进学习状态：主题 cet-palette（默认流光溢彩），
+     震动 cet-haptics（'on'/'off'，默认开、仅 'off' 为关）。
+     首帧由 index.html 内联脚本打 data-palette 防闪回默认；这里启动时再同步一次。 */
+  var PALETTE_KEY = 'cet-palette';
+  var HAPTICS_KEY = 'cet-haptics';
+  var PALETTES = [
+    { id: 'liuguang', name: '流光溢彩', desc: '红金紫蓝液体流光', stops: ['#ff4054', '#ff7a3d', '#ffb020', '#d94fd0', '#7b5cff', '#00bfff', '#6495ed'] },
+    { id: 'qingzhu', name: '青竹金雷', desc: '翠竹绿配金色雷光', stops: ['#0a7a52', '#17b26a', '#7ac74f', '#d9b23a', '#c9971c', '#0e9f8a', '#2fbf71'] },
+    { id: 'jiaofu', name: '教父酒红', desc: '深酒红配旧金', stops: ['#4a0e1c', '#7f1d2d', '#a41623', '#c9a227', '#8e2a3c', '#5e1224', '#9b2226'] },
+    { id: 'luori', name: '落日熔金', desc: '晚霞橙金玫瑰', stops: ['#ff4e50', '#fc913a', '#ffb347', '#ff6b9d', '#c94f7c', '#7b2d5b', '#ff7a45'] },
+    { id: 'yinghua', name: '樱雪粉紫', desc: '樱粉配薰衣草紫', stops: ['#d6336c', '#f06595', '#f9a8c9', '#b388eb', '#9775fa', '#748ffc', '#e599f7'] }
+  ];
+  function isPaletteId(id) {
+    return PALETTES.some(function (p) { return p.id === id; });
+  }
+  function readStoredPalette() {
+    try {
+      var v = window.localStorage.getItem(PALETTE_KEY);
+      return isPaletteId(v) ? v : 'liuguang';
+    } catch (e) { return 'liuguang'; }
+  }
+  function readStoredHaptics() {
+    try { return window.localStorage.getItem(HAPTICS_KEY) !== 'off'; } catch (e) { return true; }
+  }
+  var currentPalette = readStoredPalette();
+  var hapticsOn = readStoredHaptics();
+  function applyPalette() {
+    document.documentElement.setAttribute('data-palette', currentPalette);
+  }
+  function selectPalette(id) {
+    if (!isPaletteId(id)) return;
+    currentPalette = id;
+    applyPalette();
+    try { window.localStorage.setItem(PALETTE_KEY, id); } catch (e) {}
+  }
+  function toggleHaptics() {
+    hapticsOn = !hapticsOn;
+    try { window.localStorage.setItem(HAPTICS_KEY, hapticsOn ? 'on' : 'off'); } catch (e) {}
+    // 由关转开时立即震一记作确认（按下那一下震动还关着，委托监听不会震）
+    if (hapticsOn) {
+      try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) {}
+    }
+  }
+  /* 按下任何按钮一记约 8 毫秒轻震（安卓 WebView 需 VIBRATE 权限，已在清单声明）；
+     设置里关掉按键震动后所有按钮都不震 */
   function buzz() {
+    if (!hapticsOn) return;
     try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) {}
   }
   /* 退出确认弹框：背词/刷题中途按返回或点 ✕ 时弹出，防误触丢掉这一组 */
@@ -946,6 +1008,7 @@
     if (exitDialogKind) { closeExitDialog(); return; }
     if (screen === 'learn' || screen === 'learn-detail') { openExitDialog('learn'); return; }
     if (screen === 'quiz') { openExitDialog('quiz'); return; }
+    if (screen === 'settings') { showView('me'); return; }
     if (screen === 'bank-list') { backToBankCats(); return; }
     if (screen === 'detail-bank') { showView('bank'); return; }
     if (screen === 'learn-done' || screen === 'learn-empty' || screen === 'quiz-result') { showView('today'); return; }
@@ -1072,9 +1135,9 @@
     app.innerHTML =
       '<h2>' + esc(t) + ' · ' + levelName() + ' · 今日</h2>' +
       '<div class="card stat-trio"><div class="trio">' +
-        '<div class="trio-item"><div class="num">' + rec.newDone + '<span class="num-suffix"> / ' + state.targets.newWords + '</span></div><div class="label">今日单词</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(rec.newDone, state.targets.newWords) + '%"></div></div></div>' +
-        '<div class="trio-item"><div class="num">' + rec.reviewDone + '<span class="num-suffix"> / ' + state.targets.review + '</span></div><div class="label">今日复习</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(rec.reviewDone, state.targets.review) + '%"></div></div></div>' +
-        '<div class="trio-item"><div class="num">' + lc + '<span class="num-suffix"> / ' + total + '</span></div><div class="label">已学单词</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(lc, total) + '%"></div></div></div>' +
+        '<div class="trio-item"><div class="num">' + rec.newDone + '<span class="num-suffix"> / ' + state.targets.newWords + '</span></div><div class="label">今日单词</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(rec.newDone, state.targets.newWords) + '%;background:var(--accent)"></div></div></div>' +
+        '<div class="trio-item"><div class="num">' + rec.reviewDone + '<span class="num-suffix"> / ' + state.targets.review + '</span></div><div class="label">今日复习</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(rec.reviewDone, state.targets.review) + '%;background:var(--sky)"></div></div></div>' +
+        '<div class="trio-item"><div class="num">' + lc + '<span class="num-suffix"> / ' + total + '</span></div><div class="label">已学单词</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(lc, total) + '%;background:var(--cornflower)"></div></div></div>' +
       '</div></div>' +
       '<div class="card">' +
         '<button class="btn block" id="btn-start-daily"' + (done ? ' disabled' : '') + '>' +
@@ -1101,7 +1164,7 @@
     loadArticle(false);
   }
 
-  /* ---------- 「我的」页：学习总览 + 每日目标设置 ---------- */
+  /* ---------- 「我的」页：学习总览 + 每日目标设置 + 设置入口 ---------- */
   var editingTargets = false;
   function renderMe() {
     screen = 'me';
@@ -1128,6 +1191,12 @@
         '<button class="text-btn" id="btn-edit-targets" type="button">调整</button></div>' +
         '<p class="muted">目标只影响今日新词与复习的取词数量，已学进度不受影响。</p>';
     }
+    var paletteName = (PALETTES.filter(function (p) { return p.id === currentPalette; })[0] || PALETTES[0]).name;
+    var settingsEntryHtml =
+      '<div class="card settings-entry-card"><button class="settings-entry" id="btn-open-settings" type="button">' +
+      '<span class="settings-entry-main"><span class="setting-title">设置</span>' +
+      '<span class="setting-desc">' + paletteName + ' · 震动' + (hapticsOn ? '开' : '关') + '</span></span>' +
+      '<span class="settings-entry-chevron" aria-hidden="true">›</span></button></div>';
     app.innerHTML =
       '<h2>我的</h2><p class="subtitle">正在备考' + levelName() + ' · 词库共 ' + total + ' 词</p>' +
       '<div class="card"><h3 style="margin-top:0">学习总览</h3>' +
@@ -1141,7 +1210,8 @@
       '</div>' +
       '<h3>最近 7 天（新词 + 复习）</h3><div class="bars">' + weekBarsHtml() + '</div>' +
       '</div>' +
-      '<div class="card"><h3 style="margin-top:0">每日目标</h3>' + targetsHtml + '</div>';
+      '<div class="card"><h3 style="margin-top:0">每日目标</h3>' + targetsHtml + '</div>' +
+      settingsEntryHtml;
     var eb = document.getElementById('btn-edit-targets');
     if (eb) eb.addEventListener('click', function () { editingTargets = true; renderMe(); });
     var cb = document.getElementById('btn-cancel-targets');
@@ -1155,6 +1225,45 @@
       save();
       editingTargets = false;
       renderMe();
+    });
+    document.getElementById('btn-open-settings').addEventListener('click', function () {
+      renderSettings();
+      window.scrollTo(0, 0);
+      animatePage();
+    });
+  }
+
+  /* ---------- 设置页（「我的」的子页：震动开关 + 五种主题） ----------
+     currentView 保持 'me'，底部「我的」仍高亮；左上角返回按钮与
+     安卓返回键/手势（handleBack）都退回「我的」。每日目标留在「我的」页。 */
+  function renderSettings() {
+    screen = 'settings';
+    var themeCardsHtml = PALETTES.map(function (p) {
+      var sel = p.id === currentPalette;
+      return '<button class="theme-card' + (sel ? ' selected' : '') + '" type="button" data-palette-id="' + p.id + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
+        '<div class="theme-preview" style="background:linear-gradient(120deg,' + p.stops.join(',') + ')">' +
+        (sel ? '<span class="theme-check">✓</span>' : '') + '</div>' +
+        '<div class="theme-name">' + p.name + '</div>' +
+        '<div class="theme-desc">' + p.desc + '</div></button>';
+    }).join('');
+    app.innerHTML =
+      '<div class="settings-head"><button class="icon-btn settings-back" id="btn-settings-back" type="button" title="返回「我的」" aria-label="返回">‹</button>' +
+      '<h2>设置</h2></div>' +
+      '<div class="card">' +
+      '<div class="setting-row"><div><div class="setting-title">按键震动</div>' +
+      '<div class="setting-desc">每次点击按钮时轻微震动一下</div></div>' +
+      '<button class="switch' + (hapticsOn ? ' on' : '') + '" id="switch-haptics" type="button" role="switch" aria-checked="' + (hapticsOn ? 'true' : 'false') + '" aria-label="按键震动"><span class="switch-knob"></span></button></div>' +
+      '<div style="margin-top:16px"><div class="setting-title">主题颜色</div>' +
+      '<div class="setting-desc">换一套配色，按钮的液体流光也会跟着换</div></div>' +
+      '<div class="theme-grid">' + themeCardsHtml + '</div></div>';
+    document.getElementById('btn-settings-back').addEventListener('click', function () { showView('me'); });
+    var sw = document.getElementById('switch-haptics');
+    if (sw) sw.addEventListener('click', function () { toggleHaptics(); renderSettings(); });
+    $all('.theme-card').forEach(function (card) {
+      card.addEventListener('click', function () {
+        selectPalette(card.getAttribute('data-palette-id'));
+        renderSettings();
+      });
     });
   }
 
@@ -1438,11 +1547,7 @@
       var flipped = back.style.display !== 'none';
       $('.front', card).style.display = flipped ? '' : 'none';
       back.style.display = flipped ? 'none' : '';
-      if (!flipped) {
-        back.classList.remove('reveal-soft');
-        void back.offsetWidth;
-        back.classList.add('reveal-soft');
-      }
+      if (!flipped) animateCardFlip(card);
     });
     function bindAudioPill(id, type) {
       var el = document.getElementById(id);
@@ -1456,7 +1561,7 @@
     bindAudioPill('btn-audio-uk', 1);
     document.getElementById('btn-known').addEventListener('click', function () { answerLearn(true); });
     document.getElementById('btn-unknown').addEventListener('click', function () { answerLearn(false); });
-    animatePage(true);
+    animateCardFlip(card);
     // 每次出现自动播放发音：先美式，后英式
     playWordAudio(w.word);
   }
@@ -1557,7 +1662,7 @@
       (fromLearn
         ? '<div class="detail-head"><span class="detail-title">单词详情</span><span class="detail-count">' + doneWords + ' / ' + totalWords + '</span></div>'
         : '<h2>单词详情</h2>') +
-      '<div class="card">' +
+      '<div class="card detail-card">' +
         badgeRow +
         '<div class="detail-word ' + headwordSizeClass(w.word, 'md') + '">' + esc(w.word) + '</div>' +
         '<div class="detail-ph" id="detail-ph">' + esc(w.phonetic) + '</div>' +
@@ -1588,7 +1693,8 @@
     } else {
       document.getElementById('btn-detail-back').addEventListener('click', function () { showView('bank'); });
     }
-    animatePage(true);
+    if (fromLearn) animateCardFlip($('.detail-card'));
+    else animatePage(true);
     // 详情页每次打开自动播放发音：先美式，后英式
     playWordAudio(w.word);
     // 联网获取近义词 / 短语 / 联想（有缓存用缓存，没网或拉不到就留空，绝不编造）
@@ -2112,6 +2218,7 @@
     }
   })();
   applyTheme();
+  applyPalette();
   syncLevelButtons();
   showView('today');
   syncStreakPill();
@@ -2150,6 +2257,11 @@
       headwordSizeClass: headwordSizeClass,
       effectiveTheme: effectiveTheme,
       toggleTheme: toggleTheme,
+      getPalette: function () { return currentPalette; },
+      selectPalette: selectPalette,
+      palettes: PALETTES,
+      hapticsOn: function () { return hapticsOn; },
+      toggleHaptics: toggleHaptics,
       answerLearn: answerLearn,
       nextLearnCard: nextLearnCard,
       recordTap: recordTap,
@@ -2163,7 +2275,9 @@
       renderBank: renderBank,
       handleBack: handleBack,
       getScreen: function () { return screen; },
-      animatePage: animatePage
+      animatePage: animatePage,
+      animateCardFlip: animateCardFlip,
+      renderSettings: renderSettings
     };
   } catch (e) {}
 })();
