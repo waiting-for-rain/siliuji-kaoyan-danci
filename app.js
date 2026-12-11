@@ -6,7 +6,11 @@
    今日页加联网状态提示；近义词/短语/联想继续走有道 jsonapi
    （注意：有道服务器拒绝一切跨域请求，浏览器里 fetch 会 403，见 README）
    v1.3：近义词/短语/联想改从 GitHub Pages 预拉好的分块文件取（data/extras/，
-   服务端先拉有道 jsonapi 再分块发布，见 README）；直连有道仅作回退 */
+   服务端先拉有道 jsonapi 再分块发布，见 README）；直连有道仅作回退
+   v1.4：顶栏去掉应用名与图标（启动图标不动）、四级/六级切换改小胶囊紧贴状态栏、
+   连续打卡改成顶栏小胶囊（各页可见）、底部导航改为今日/刷题/题库/我的、
+   今日短文移到今日页内、去掉刷题页错词本入口卡片（错词标记与只练错词/错词测验保留，
+   题库加错词筛选）、新增「我的」页（学习总览 + 每日目标设置） */
 (function () {
   'use strict';
 
@@ -383,11 +387,6 @@
     });
     return out;
   }
-  function renderArticle() {
-    var t = todayStr();
-    app.innerHTML = '<h2>今日短文 · ' + esc(t) + '</h2><div class="card"><p class="muted">正在加载今日短文…</p></div>';
-    loadArticle(false);
-  }
   function loadArticle(force) {
     var t = todayStr();
     var online = !(typeof navigator !== 'undefined' && navigator.onLine === false);
@@ -426,9 +425,12 @@
       showCachedOrReview();
     }
   }
+  /* 今日短文嵌在今日页内展示：渲染进 #article-sec；用户已离开今日页时不写回 */
   function renderArticleView() {
+    var sec = document.getElementById('article-sec');
+    if (!sec) return;
     var t = articleState.date;
-    var html = '<h2>今日短文 · ' + esc(t) + '</h2>';
+    var html = '';
     if (articleState.mode === 'article' && articleState.article) {
       var a = articleState.article;
       var words = a.words || [];
@@ -436,7 +438,8 @@
       var chips = words.map(function (w) { return '<span class="chip">' + esc(w) + '</span>'; }).join('');
       var trans = a.translation || '';
       html += '<div class="card article-body">' +
-        (a.title ? '<h3 style="margin-top:0">' + esc(a.title) + '</h3>' : '') +
+        '<h3 style="margin-top:0">今日短文 · ' + esc(t) + '</h3>' +
+        (a.title ? '<p><b>' + esc(a.title) + '</b></p>' : '') +
         paras +
         (chips ? '<div class="tag-row">' + chips + '</div>' : '') +
         (trans ? '<button class="btn secondary block" id="btn-trans">看中文译文</button><div id="article-trans" style="display:none"><p>' + esc(trans).split('\n').join('</p><p>') + '</p></div>' : '') +
@@ -449,14 +452,15 @@
         var rows = studied.map(function (w) {
           return '<div class="word-row"><div class="row-top"><span class="w">' + esc(w.word) + '</span><span class="ph">' + esc(w.phonetic) + '</span></div><div class="m">' + esc(w.pos) + ' ' + esc(w.meaning) + '</div>' + (w.example ? '<div class="detail"><div class="ex">' + esc(w.example) + '</div><div class="ex-cn">' + esc(w.example_cn) + '</div></div>' : '') + '</div>';
         }).join('');
-        html += '<div class="card"><h3 style="margin-top:0">今日复习卡（今天背过的 ' + studied.length + ' 个词）</h3><p class="muted">今天的短文还没拉到，先复习一下今天背过的词。</p></div>' + rows +
+        html += '<div class="card"><h3 style="margin-top:0">今日短文 · ' + esc(t) + '</h3><h3>今日复习卡（今天背过的 ' + studied.length + ' 个词）</h3><p class="muted">今天的短文还没拉到，先复习一下今天背过的词。</p></div>' + rows +
           '<button class="btn block" id="btn-new-article">换一篇</button>';
       } else {
-        html += '<div class="card empty">今天的短文还没生成，今天也还没有背词。先去背几个词，短文每天 21:30 生成。</div>' +
+        html += '<div class="card"><h3 style="margin-top:0">今日短文 · ' + esc(t) + '</h3><div class="empty">今天的短文还没生成，今天也还没有背词。先去背几个词，短文每天 21:30 生成。</div></div>' +
           '<button class="btn secondary block" id="btn-go-learn">去背词</button>';
       }
     }
-    app.innerHTML = html;
+    sec.innerHTML = html;
+    refreshNetLine();
     var tb = document.getElementById('btn-trans');
     if (tb) tb.addEventListener('click', function () {
       var d = document.getElementById('article-trans');
@@ -472,7 +476,7 @@
       else { loadArticle(false); }
     });
     var gb = document.getElementById('btn-go-learn');
-    if (gb) gb.addEventListener('click', function () { showView('today'); });
+    if (gb) gb.addEventListener('click', function () { startLearn('new'); });
   }
 
   /* ---------- 有道扩展：近义词 / 相关短语 / 单词联想（联网获取 + 缓存，绝不编造） ---------- */
@@ -720,19 +724,32 @@
     }
     return out;
   }
+  function masteredCount() {
+    return bank().filter(function (w) { var p = peek(w.word); return p && p.mastered; }).length;
+  }
+  /* 最近 7 天柱状图（今日页与「我的」页共用） */
+  function weekBarsHtml() {
+    var stats = last7();
+    var max = Math.max.apply(null, stats.map(function (s) { return s.total; }).concat([1]));
+    return stats.map(function (s) {
+      var h = Math.round((s.total / max) * 56);
+      return '<div class="bar-wrap"><span class="bar-val">' + (s.total || '') + '</span>' +
+        '<div class="bar" style="height:' + h + 'px"></div>' +
+        '<span class="bar-lab">' + esc(s.label) + '</span></div>';
+    }).join('');
+  }
 
   /* ---------- 视图切换 ---------- */
   var currentView = 'today';
   var app = document.getElementById('app');
   function showView(name) {
     currentView = name;
-    var navName = name === 'wrong' ? 'quiz' : name; // 错题本是刷题栏目的子页
-    $all('.nav-btn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === navName); });
+    syncStreakPill();
+    $all('.nav-btn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === name); });
     if (name === 'today') renderToday();
     else if (name === 'quiz') renderQuizSetup();
-    else if (name === 'wrong') renderWrong();
     else if (name === 'bank') renderBank('');
-    else if (name === 'article') renderArticle();
+    else if (name === 'me') renderMe();
     window.scrollTo(0, 0);
   }
 
@@ -740,6 +757,11 @@
   function syncLevelButtons() {
     document.getElementById('btn-cet4').classList.toggle('active', state.level === 'cet4');
     document.getElementById('btn-cet6').classList.toggle('active', state.level === 'cet6');
+  }
+  /* 顶栏打卡胶囊：各页共用，切换页面或完成一组背词后刷新天数 */
+  function syncStreakPill() {
+    var el = document.getElementById('streak-num');
+    if (el) el.textContent = '连续打卡 ' + streak() + ' 天';
   }
   function setLevel(level) {
     state.level = level;
@@ -761,14 +783,6 @@
     var rec = dayRec(t);
     var nw = newWordsToday();
     var dw = dueWords();
-    var stats = last7();
-    var max = Math.max.apply(null, stats.map(function (s) { return s.total; }).concat([1]));
-    var bars = stats.map(function (s) {
-      var h = Math.round((s.total / max) * 56);
-      return '<div class="bar-wrap"><span class="bar-val">' + (s.total || '') + '</span>' +
-        '<div class="bar" style="height:' + h + 'px"></div>' +
-        '<span class="bar-lab">' + esc(s.label) + '</span></div>';
-    }).join('');
     function pct(a, b) { return b > 0 ? Math.min(100, Math.round(a / b * 100)) : 0; }
     var lc = learnedCount(), total = bank().length;
     app.innerHTML =
@@ -778,14 +792,44 @@
         '<div class="trio-item"><div class="num">' + rec.reviewDone + ' / ' + state.targets.review + '</div><div class="label">今日复习</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(rec.reviewDone, state.targets.review) + '%"></div></div></div>' +
         '<div class="trio-item"><div class="num">' + lc + ' / ' + total + '</div><div class="label">已学单词</div><div class="bar-track"><div class="bar-fill" style="width:' + pct(lc, total) + '%"></div></div></div>' +
       '</div></div>' +
-      '<div class="streak-banner">连续打卡 <b>' + streak() + ' 天</b></div>' +
       '<div class="net-line"><span id="net-line">' + esc(netStatusLine()) + '</span>' +
       '<button class="net-resync" id="btn-resync" type="button">重新同步</button></div>' +
-      '<div class="card"><h3 style="margin-top:0">最近 7 天（新词 + 复习）</h3><div class="bars">' + bars + '</div></div>' +
+      '<div class="card"><h3 style="margin-top:0">最近 7 天（新词 + 复习）</h3><div class="bars">' + weekBarsHtml() + '</div></div>' +
       '<div class="card">' +
         '<button class="btn block" id="btn-start-new">开始背新词（' + nw.length + ' 个）</button>' +
         '<button class="btn secondary block" id="btn-start-review">开始复习（' + dw.length + ' 个到期）</button>' +
         '<button class="btn ghost block" id="btn-goto-quiz">去刷题</button>' +
+      '</div>' +
+      '<div id="article-sec"><div class="card"><p class="muted">正在加载今日短文…</p></div></div>';
+    document.getElementById('btn-start-new').addEventListener('click', function () { startLearn('new'); });
+    document.getElementById('btn-start-review').addEventListener('click', function () { startLearn('review'); });
+    document.getElementById('btn-goto-quiz').addEventListener('click', function () { showView('quiz'); });
+    document.getElementById('btn-resync').addEventListener('click', function () {
+      netInfo.bank = '正在同步…';
+      netInfo.article = '';
+      refreshNetLine();
+      checkUpstreamUpdates(true);
+      probeArticle();
+    });
+    loadArticle(false);
+  }
+
+  /* ---------- 「我的」页：学习总览 + 每日目标设置 ---------- */
+  function renderMe() {
+    var t = todayStr();
+    var rec = dayRec(t);
+    var lc = learnedCount(), mc = masteredCount(), ww = wrongWords().length, total = bank().length;
+    app.innerHTML =
+      '<h2>我的 · ' + levelName() + '</h2>' +
+      '<div class="card"><h3 style="margin-top:0">学习总览</h3>' +
+      '<div class="stat-grid">' +
+        '<div class="stat"><div class="num">' + streak() + ' 天</div><div class="label">连续打卡</div></div>' +
+        '<div class="stat"><div class="num">' + lc + ' / ' + total + '</div><div class="label">已学单词</div></div>' +
+        '<div class="stat"><div class="num">' + mc + '</div><div class="label">已掌握</div></div>' +
+        '<div class="stat"><div class="num">' + ww + '</div><div class="label">错词</div></div>' +
+      '</div>' +
+      '<h3>最近 7 天（新词 + 复习）</h3><div class="bars">' + weekBarsHtml() + '</div>' +
+      '<h3>今日刷题</h3><p>答对 ' + rec.quizCorrect + ' / ' + rec.quizTotal + ' 题</p>' +
       '</div>' +
       '<div class="card"><h3 style="margin-top:0">每日目标</h3>' +
         '<label class="field" for="in-new">每天新词（个）</label>' +
@@ -795,23 +839,13 @@
         '<div class="btn-row"><button class="btn" id="btn-save-targets">保存目标</button></div>' +
         '<p class="muted">目标只影响今日新词与复习的取词数量，已学进度不受影响。</p>' +
       '</div>';
-    document.getElementById('btn-start-new').addEventListener('click', function () { startLearn('new'); });
-    document.getElementById('btn-start-review').addEventListener('click', function () { startLearn('review'); });
-    document.getElementById('btn-goto-quiz').addEventListener('click', function () { showView('quiz'); });
     document.getElementById('btn-save-targets').addEventListener('click', function () {
       var n = parseInt(document.getElementById('in-new').value, 10);
       var r = parseInt(document.getElementById('in-review').value, 10);
       if (n > 0) state.targets.newWords = n;
       if (r > 0) state.targets.review = r;
       save();
-      renderToday();
-    });
-    document.getElementById('btn-resync').addEventListener('click', function () {
-      netInfo.bank = '正在同步…';
-      netInfo.article = '';
-      refreshNetLine();
-      checkUpstreamUpdates(true);
-      probeArticle();
+      renderMe();
     });
   }
 
@@ -1027,6 +1061,7 @@
       '<button class="btn secondary block" id="btn-to-quiz">去刷题</button>' +
       '<button class="btn ghost block" id="btn-to-today">回今日页</button></div>';
     session = null;
+    syncStreakPill();
     document.getElementById('btn-again').addEventListener('click', function () { showView('today'); });
     document.getElementById('btn-to-quiz').addEventListener('click', function () { showView('quiz'); });
     document.getElementById('btn-to-today').addEventListener('click', function () { showView('today'); });
@@ -1126,13 +1161,10 @@
         '<button class="chip" data-type="en2cn" type="button">看英选中</button>' +
         '<button class="chip" data-type="cn2en" type="button">看中选英</button>' +
       '</div>' +
-      '<p class="muted">每轮 10 题，答错自动进错题本；范围词不足 10 个时，会从词库里补充。看英选中的题出现时会自动读发音。</p>' +
-      '<button class="btn block" id="btn-start-quiz">开始刷题</button></div>' +
-      '<div class="card"><h3 style="margin-top:0">错题本（' + ww + ' 个）</h3>' +
-      (ww ? '<button class="btn block" id="btn-w-review">复习全部错词</button>' +
-        '<button class="btn secondary block" id="btn-w-quiz">错词测验</button>' +
-        '<button class="btn ghost block" id="btn-w-view">查看错题本</button>'
-        : '<p class="muted">错题本是空的，继续保持。</p>') + '</div>';
+      '<p class="muted">每轮 10 题，答错自动标为错词；范围词不足 10 个时，会从词库里补充。看英选中的题出现时会自动读发音。</p>' +
+      '<button class="btn block" id="btn-start-quiz">开始刷题</button>' +
+      (ww ? '<button class="btn secondary block" id="btn-w-quiz">错词测验（' + ww + ' 个）</button>' : '') +
+      '</div>';
     var scope = 'today', type = 'mixed';
     $all('#scope-row .chip').forEach(function (c) {
       c.addEventListener('click', function () {
@@ -1149,12 +1181,8 @@
       });
     });
     document.getElementById('btn-start-quiz').addEventListener('click', function () { startQuiz(scope, type); });
-    var wr = document.getElementById('btn-w-review');
-    if (wr) wr.addEventListener('click', function () { startLearn('wrong', wrongWords()); });
     var wq = document.getElementById('btn-w-quiz');
     if (wq) wq.addEventListener('click', function () { startQuiz('wrong', 'mixed'); });
-    var wv = document.getElementById('btn-w-view');
-    if (wv) wv.addEventListener('click', function () { showView('wrong'); });
   }
 
   function startQuiz(scope, type) {
@@ -1162,7 +1190,7 @@
     if (scope === 'wrong') {
       pool = wrongWords();
       if (!pool.length) {
-        app.innerHTML = '<h2>刷题</h2><div class="card empty">错题本是空的，先去背词吧。</div>' +
+        app.innerHTML = '<h2>刷题</h2><div class="card empty">没有错词，先去背词吧。</div>' +
           '<button class="btn secondary block" id="btn-q-back">返回</button>';
         document.getElementById('btn-q-back').addEventListener('click', renderQuizSetup);
         return;
@@ -1279,81 +1307,58 @@
     app.innerHTML =
       '<h2>刷题结果</h2>' +
       '<div class="card"><p class="result-big">' + quiz.correct + ' / ' + total + '</p>' +
-      '<p class="muted" style="text-align:center">答对 ' + quiz.correct + ' 题，答错 ' + wrong + ' 题，答错的已进错题本。</p>' +
+      '<p class="muted" style="text-align:center">答对 ' + quiz.correct + ' 题，答错 ' + wrong + ' 题，答错的已标为错词。</p>' +
       '<button class="btn block" id="btn-quiz-again">再来一轮</button>' +
-      '<button class="btn secondary block" id="btn-quiz-wrong">去错题本</button>' +
+      (quiz.wrongList.length ? '<button class="btn secondary block" id="btn-quiz-wrong">错词测验</button>' : '') +
       '<button class="btn ghost block" id="btn-quiz-today">回今日页</button></div>' +
       '<h3>本次错词</h3>' + listHtml;
     document.getElementById('btn-quiz-again').addEventListener('click', function () { startQuiz(quiz.scope, quiz.type); });
-    document.getElementById('btn-quiz-wrong').addEventListener('click', function () { showView('wrong'); });
+    var qw = document.getElementById('btn-quiz-wrong');
+    if (qw) qw.addEventListener('click', function () { startQuiz('wrong', 'mixed'); });
     document.getElementById('btn-quiz-today').addEventListener('click', function () { showView('today'); });
   }
 
-  /* ---------- 错题本 ---------- */
-  function renderWrong() {
-    var list = wrongWords().sort(function (a, b) { return prog(b.word).wrong - prog(a.word).wrong; });
-    var rows = list.map(function (w) {
-      var p = prog(w.word);
-      return '<div class="word-row" data-word="' + esc(w.word) + '">' +
-        '<div class="row-top"><span class="w">' + esc(w.word) + '</span>' +
-        '<span class="ph">' + esc(w.phonetic) + '</span>' +
-        '<span class="badge">错 × ' + p.wrong + '</span></div>' +
-        '<div class="m">' + esc(w.pos) + ' ' + esc(w.meaning) + '</div>' +
-        '<div class="detail" style="display:none">' + (w.example ? '<div class="ex">' + esc(w.example) + '</div>' +
-        '<div class="ex-cn">' + esc(w.example_cn) + '</div>' : '') +
-        '<div class="btn-row"><button class="btn ghost remove-wrong" type="button" data-word="' + esc(w.word) + '">移出错题本</button></div></div>' +
-        '</div>';
-    }).join('');
-    app.innerHTML =
-      '<h2>错题本 · ' + levelName() + '（' + list.length + ' 个）</h2>' +
-      (list.length
-        ? '<div class="card"><button class="btn block" id="btn-review-wrong">复习全部错词</button>' +
-          '<button class="btn secondary block" id="btn-quiz-wrong2">错词测验</button></div>' + rows
-        : '<div class="card empty">错题本是空的，继续保持。</div>');
-    $all('.word-row').forEach(function (row) {
-      row.addEventListener('click', function (ev) {
-        if (ev.target.classList.contains('remove-wrong')) return;
-        var d = $('.detail', row);
-        d.style.display = d.style.display === 'none' ? '' : 'none';
-      });
-    });
-    $all('.remove-wrong').forEach(function (b) {
-      b.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        var p = prog(b.getAttribute('data-word'));
-        p.wrong = 0;
-        save();
-        renderWrong();
-      });
-    });
-    var rb = document.getElementById('btn-review-wrong');
-    if (rb) rb.addEventListener('click', function () { startLearn('wrong', wrongWords()); });
-    var qb = document.getElementById('btn-quiz-wrong2');
-    if (qb) qb.addEventListener('click', function () { startQuiz('wrong', 'mixed'); });
-  }
-
   /* ---------- 词库 ---------- */
+  var bankFilter = 'all'; // all | wrong（错词筛选）
   function renderBank(q) {
     q = (q || '').trim().toLowerCase();
     var list = bank();
+    var ww = wrongWords().length;
+    if (bankFilter === 'wrong') {
+      list = list.filter(function (w) { var p = peek(w.word); return p && p.wrong > 0; });
+    }
     if (q) {
       list = list.filter(function (w) {
         return w.word.toLowerCase().indexOf(q) !== -1 || w.meaning.indexOf(q) !== -1;
       });
     }
     var rows = list.map(function (w) {
+      var p = peek(w.word);
+      var wrongTag = (p && p.wrong > 0) ? ' <span class="badge">错 × ' + p.wrong + '</span>' : '';
+      var toggleLabel = (p && p.wrong > 0) ? '移出错题本' : '标为错词';
       return '<div class="word-row" data-word="' + esc(w.word) + '">' +
-        '<div class="row-top"><span class="w">' + esc(w.word) + '</span>' +
+        '<div class="row-top"><span class="w">' + esc(w.word) + wrongTag + '</span>' +
         '<span class="ph">' + esc(w.phonetic) + '</span></div>' +
         '<div class="m">' + esc(w.pos) + ' ' + esc(w.meaning) + '</div>' +
         '<div class="detail" style="display:none">' + (w.example ? '<div class="ex">' + esc(w.example) + '</div>' +
-        '<div class="ex-cn">' + esc(w.example_cn) + '</div>' : '') + '</div>' +
+        '<div class="ex-cn">' + esc(w.example_cn) + '</div>' : '') +
+        '<div class="btn-row"><button class="btn ghost toggle-wrong" type="button" data-word="' + esc(w.word) + '">' + toggleLabel + '</button></div></div>' +
         '</div>';
     }).join('');
     app.innerHTML =
       '<h2>题库 · ' + levelName() + '（' + bank().length + ' 词）</h2>' +
-      '<div class="card"><input type="search" id="bank-search" placeholder="搜英文或中文释义…" value="' + esc(q) + '" autocomplete="off"></div>' +
+      '<div class="card"><div class="tag-row">' +
+        '<button class="chip' + (bankFilter === 'all' ? ' active' : '') + '" data-f="all" type="button">全部</button>' +
+        '<button class="chip' + (bankFilter === 'wrong' ? ' active' : '') + '" data-f="wrong" type="button">错词（' + ww + '）</button>' +
+      '</div>' +
+      '<input type="search" id="bank-search" placeholder="搜英文或中文释义…" value="' + esc(q) + '" autocomplete="off"></div>' +
       (list.length ? rows : '<div class="card empty">没有找到相关单词。</div>');
+    $all('.chip[data-f]').forEach(function (c) {
+      c.addEventListener('click', function () {
+        bankFilter = c.getAttribute('data-f');
+        renderBank(document.getElementById('bank-search').value);
+      });
+    });
     var input = document.getElementById('bank-search');
     input.addEventListener('input', function () { renderBank(input.value); });
     // 搜索后保持焦点与光标
@@ -1362,6 +1367,15 @@
       row.addEventListener('click', function () {
         var d = $('.detail', row);
         d.style.display = d.style.display === 'none' ? '' : 'none';
+      });
+    });
+    $all('.toggle-wrong').forEach(function (b) {
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var p = prog(b.getAttribute('data-word'));
+        p.wrong = p.wrong > 0 ? 0 : 1;
+        save();
+        renderBank(document.getElementById('bank-search').value);
       });
     });
   }
@@ -1380,6 +1394,7 @@
   applyTheme();
   syncLevelButtons();
   showView('today');
+  syncStreakPill();
   window.addEventListener('online', function () {
     toast('网络已连接');
     if (currentView === 'today') renderToday();
@@ -1401,6 +1416,8 @@
     window.__cetTest = {
       getSession: function () { return session; },
       getState: function () { return state; },
+      showView: showView,
+      streak: streak,
       openDetail: function (word) { var w = null; bank().forEach(function (x) { if (x.word === word) w = x; }); if (w) renderWordDetail(w, false); return !!w; },
       WORDS: WORDS
     };

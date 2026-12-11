@@ -78,31 +78,31 @@ body {
   z-index: 10;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
-  /* 顶部留白 48px + 安全区，避免被手机状态栏遮挡 */
-  padding: calc(48px + env(safe-area-inset-top, 0px)) 14px 10px;
+  /* 只留安全区顶部间距，紧贴手机状态栏下方 */
+  padding: calc(env(safe-area-inset-top, 0px) + 6px) 12px 8px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
 
-.brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.top-actions { display: flex; align-items: center; gap: 8px; }
 
-.app-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
+/* 连续打卡小胶囊：火焰图标 + 天数，紧挨四级/六级切换左边 */
+.streak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex: none;
-}
-
-.topbar h1 {
-  margin: 0;
-  font-size: 18px;
-  letter-spacing: 0.5px;
+  background: linear-gradient(135deg, var(--sky), var(--accent));
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
   white-space: nowrap;
 }
-
-.top-actions { display: flex; align-items: center; gap: 8px; }
+.streak-pill .flame { flex: none; }
 
 .level-switch {
   display: flex;
@@ -116,8 +116,8 @@ body {
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 14px;
-  padding: 5px 14px;
+  font-size: 12px;
+  padding: 3px 10px;
   border-radius: 999px;
   cursor: pointer;
 }
@@ -132,9 +132,9 @@ body {
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
-  font-size: 16px;
-  width: 34px;
-  height: 34px;
+  font-size: 14px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   cursor: pointer;
 }
@@ -167,18 +167,6 @@ p { margin: 6px 0; }
 .trio-item .label { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .bar-track { height: 6px; background: var(--surface-2); border-radius: 999px; margin-top: 8px; overflow: hidden; }
 .bar-fill { height: 100%; background: linear-gradient(90deg, var(--sky), var(--accent)); border-radius: 999px; }
-
-/* 连续打卡单独一条横幅 */
-.streak-banner {
-  background: linear-gradient(135deg, var(--sky), var(--accent));
-  color: #fff;
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 12px 16px;
-  margin-bottom: 12px;
-  font-size: 15px;
-}
-.streak-banner b { font-size: 22px; }
 
 .stat-grid {
   display: grid;
