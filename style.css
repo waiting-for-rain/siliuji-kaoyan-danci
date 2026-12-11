@@ -1,6 +1,7 @@
 /* 我的四六级 — 样式 v1.11：ColorOS 17 风格 + 磨砂玻璃 + 液体流动按钮
    v1.11：「我的」设置入口 + 独立设置页——按键震动开关 + 五种可换主题（只换颜色）；
-   背词卡片从右下角柔和翻页过渡（.card-flip-in，减少动态效果时关）：
+   背词卡片从右下角柔和翻页过渡（.card-flip-in，减少动态效果时关）；
+   底栏四页按栏位顺序水平滚动切换（.page-slide-left/right，减少动态效果时关）：
    流光溢彩（默认，红金紫蓝）/ 青竹金雷 / 教父酒红 / 落日熔金 / 樱雪粉紫。
    每套主题只覆盖颜色变量（底色、强调色、光晕四色、玻璃辉光/底色、
    液体按钮 7 色标 + 3 光斑）；生疏/危险红 --vermillion 与对错语义色不随主题变。
@@ -201,6 +202,7 @@
 
 body {
   margin: 0;
+  overflow-x: clip; /* 底栏横向滚动切换时不撑出横向滚动条（clip 不破坏顶栏 sticky） */
   font-family: "OPPO Sans", "ColorOS UI", system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -249,6 +251,20 @@ button, [role="button"], select, summary, input { min-height: 2rem; }
   to { opacity: 1; transform: translateY(0); }
 }
 .app.page-enter-full > *:nth-child(-n+16) { animation: page-enter-full 0.34s ease-out backwards; }
+/* 底栏四页水平滚动切换：点到更靠右的栏，页面向左滚过去（新页自右侧滑入）；
+   点到更靠左的栏，页面向右滚回来（新页自左侧滑入）。
+   位移克制（40px）、不透明度从 0.92 起、0.38 秒平滑落定，柔和不闪；
+   只动画 #app 直接子元素（上限 16 个），贴底固定按钮不受包含块影响。 */
+@keyframes page-slide-left {
+  from { opacity: 0.92; transform: translateX(40px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.app.page-slide-left > *:nth-child(-n+16) { animation: page-slide-left 0.38s cubic-bezier(0.22, 0.61, 0.36, 1) backwards; }
+@keyframes page-slide-right {
+  from { opacity: 0.92; transform: translateX(-40px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.app.page-slide-right > *:nth-child(-n+16) { animation: page-slide-right 0.38s cubic-bezier(0.22, 0.61, 0.36, 1) backwards; }
 /* 小范围出现（翻卡看释义等）：调淡 */
 @keyframes reveal-soft {
   from { opacity: 0.75; transform: translateY(2px); }
@@ -300,7 +316,7 @@ button, [role="button"], select, summary, input { min-height: 2rem; }
   to { opacity: 1; transform: translateY(0); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .app.page-enter > *, .app.page-enter-full > *, .reveal-soft, .card-flip-in { animation: none; }
+  .app.page-enter > *, .app.page-enter-full > *, .app.page-slide-left > *, .app.page-slide-right > *, .reveal-soft, .card-flip-in { animation: none; }
   .modal-overlay, .modal-card { animation: none; }
 }
 
@@ -562,7 +578,7 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
 .detail-title { font-size: 14px; font-weight: 600; }
 .detail-count { font-size: 12px; color: var(--dim); }
 
-/* 页头带标签进度条 */
+/* 背词页头：只一条无标签总进度条 */
 .session-progress {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -571,11 +587,7 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
   padding: 12px 16px;
   margin: 12px 0;
 }
-.pb-row { margin: 8px 0; }
-.pb-top { display: flex; justify-content: space-between; align-items: baseline; }
-.pb-label { font-size: 12px; font-weight: 600; }
-.pb-num { font-size: 12px; color: var(--dim); }
-.session-progress .bar-track { height: 10px; margin-top: 4px; }
+.session-progress .bar-track { height: 10px; margin-top: 0; }
 
 /* 种类徽标 */
 .kind-row { text-align: center; margin-bottom: 10px; }
