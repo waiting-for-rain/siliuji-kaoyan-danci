@@ -26,6 +26,21 @@
 </script>
 </head>
 <body>
+<!-- 开屏动画（v1.18）：只有这一句话，纵向四列错落、逐字从模糊里显现，
+     几秒后自动淡出，轻触可跳过；app.js 负责淡出与移除。 -->
+<div class="splash" id="splash" aria-hidden="true">
+  <div class="splash-cols">
+    <div class="splash-col"><span class="splash-char" style="--i:0">人</span><span class="splash-char" style="--i:1">生</span><span class="splash-char" style="--i:2">苦</span><span class="splash-char" style="--i:3">短</span></div>
+    <div class="splash-col"><span class="splash-char" style="--i:4">终</span><span class="splash-char" style="--i:5">归</span><span class="splash-char" style="--i:6">尘</span><span class="splash-char" style="--i:7">土</span></div>
+    <div class="splash-col"><span class="splash-char" style="--i:8">有</span><span class="splash-char" style="--i:9">些</span><span class="splash-char" style="--i:10">路</span></div>
+    <div class="splash-col"><span class="splash-char" style="--i:11">终</span><span class="splash-char" style="--i:12">究</span><span class="splash-char" style="--i:13">要</span><span class="splash-char" style="--i:14">一</span><span class="splash-char" style="--i:15">个</span><span class="splash-char" style="--i:16">人</span><span class="splash-char" style="--i:17">走</span></div>
+  </div>
+  <span class="flame-spark" style="--s:0;--sx:-52px;--sdx:-14px"></span>
+  <span class="flame-spark" style="--s:1;--sx:-18px;--sdx:8px"></span>
+  <span class="flame-spark" style="--s:2;--sx:16px;--sdx:-6px"></span>
+  <span class="flame-spark" style="--s:3;--sx:48px;--sdx:12px"></span>
+  <span class="flame-spark" style="--s:4;--sx:2px;--sdx:-10px"></span>
+</div>
 <div class="page-aurora"></div>
 <header class="topbar">
   <div class="top-actions">
