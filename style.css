@@ -606,6 +606,54 @@ p { margin: 6px 0; }
 }
 .targets-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .shrink-0 { flex-shrink: 0; }
+/* 每日目标（v1.19）：新词滚轮选择 + 复习自动 + 背完计划 */
+.plan-line { color: var(--dim); font-size: 13px; margin: 8px 0 0; line-height: 1.55; }
+.targets-auto { font-size: 15px; margin-top: 12px; }
+.targets-auto b { color: var(--accent); font-size: 17px; }
+.wheel-wrap { position: relative; margin-top: 6px; }
+.wheel {
+  height: 200px;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--border) 35%, var(--surface));
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 26%, #000 74%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 26%, #000 74%, transparent);
+  outline: none;
+}
+.wheel::-webkit-scrollbar { display: none; }
+.wheel:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 65%, transparent); }
+/* 上下各留 2 档高度，首末档也能滚到正中；档高 40px 与 app.js WHEEL_ITEM_H 一致 */
+.wheel-list { padding: 80px 0; }
+.wheel-item {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  color: var(--dim);
+  scroll-snap-align: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: color 0.18s ease, font-size 0.18s ease, font-weight 0.18s ease;
+}
+.wheel-item.selected { color: var(--text); font-size: 21px; font-weight: 700; }
+/* 正中选中带：玻璃高亮 + 主题色细边（ColorOS 16 翻新蓝本） */
+.wheel-band {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 80px;
+  height: 40px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent);
+  pointer-events: none;
+}
 
 input[type="number"], input[type="search"], input[type="text"] {
   width: 100%;
@@ -1526,6 +1574,8 @@ body.in-learn .learn-actions {
 .flame-level-row.current .flame-level-badge { background: linear-gradient(160deg, #ff9a3d, #ff6a00); color: #ffffff; }
 
 /* ---------- v1.18 开屏动画 ---------- */
+/* v1.19「跳过开屏动画」开启时首帧即藏起（index.html 内联脚本打类） */
+html.skip-splash .splash { display: none; }
 .splash {
   position: fixed;
   inset: 0;
@@ -1569,6 +1619,8 @@ body.in-learn .learn-actions {
 .splash .flame-spark { bottom: 4%; animation-duration: 3.4s; }
 
 @media (prefers-reduced-motion: reduce) {
+  .wheel { scroll-behavior: auto; }
+  .wheel-item { transition: none; }
   .suggest-row, .mod-sec, .flame-level-row { animation: none; }
   .detail-page, .detail-page.pop-out { animation: none; }
   .flame-svg, .flame-glow, .flame-spark { animation: none; }
