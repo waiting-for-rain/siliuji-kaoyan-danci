@@ -62,7 +62,27 @@
    超过 100 钳到 100，非档位旧手动值原样保留到下次保存（滚轮吸附到
    最近档），今日计数与全部进度不动，覆盖安装保数据、不用重新导入。
    计数口径（与空间的区别，见 README）：每词每天只计一次、每轮每词只进一阶，
-   35 个新词指 35 个不同的词，艾宾浩斯每天最多进一阶。 */
+   35 个新词指 35 个不同的词，艾宾浩斯每天最多进一阶。
+   v1.20：背词逻辑完全按扇贝单词走（取代旧引擎：7 词分组补位、认识再现
+   4 次、不认识再现 7 次、未到期生疏词加入今日、答对 2 次移出生疏）——
+   今日队列到期复习在前（生疏到期排最前）、新词在后；分轮学习每轮 7 词
+   自评「认识/不认识」（另有小「太简单」标记已掌握、不占新词配额自动补抽）；
+   认识进六模块详情确认、本轮过关今天不再出现；不认识走提示阶梯
+   （例句提示→联想提示→详情，无例句/无联想自动跳步）后回本轮尾部再现，
+   直到认识过关；每轮背完出小结（曾不认识的词红标），今日全部完成时
+   火苗弹窗优先、不重复弹小结；复习调度 1/2/4/7/15/30 天记忆曲线，
+   到期认识过关进一级、不认识阶段重置次日再见，生疏按生词本语义
+   （不认识自动进、到期认识过关移出）；扇贝拼写模式不加，刷题页承担
+   测试验证。单词界面右上角小「不认识」补救按钮（自评/提示阶梯/详情
+   三处，详情卡片为核心：点了「认识」进卡片发现实际不认识可改判，
+   再点取消恢复，快照回滚计数不重复）。释义精简：背词详情/翻卡/小结/
+   刷题/短文小窗只给 1–2 个高频常用义项并标「常考义项」，查词给全义项
+   并加四级/六级高频（或四级词/六级词）徽标与词级「考频 N」徽标；
+   考频为 exam-data/CETVocabulary 真实词频（约 200 套四六级/考研/
+   专四专八混合试卷统计，CC BY-NC-SA 4.0，随包离线打包 data/examfreq.js），
+   义项级次数无可靠数据、不拆编，无数据词不显示次数徽标。
+   进度存储零改动迁移：旧阶段映射同一间隔表，到期日不提前不推后，
+   覆盖安装保全部进度、不用重新导入。 */
 (function () {
   'use strict';
 
@@ -91,9 +111,8 @@
   var INTERVALS = [0, 1, 2, 4, 7, 15, 30]; // 艾宾浩斯六阶段：答对后 stage+1，下次复习在 INTERVALS[新 stage] 天后；stage 6（30 天）= 已掌握
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
-  var UNFAMILIAR_CLEAR = 2; // 生疏移出：复习语境连续答对 2 次
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.19';
+  var APP_VERSION = '1.20';
   var DICT_WORD_COUNT = 36556; // 英汉词典（data/dict.js，ECDICT 裁剪）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -700,7 +719,7 @@
         '<button class="audio-btn" id="btn-aw-audio-us" type="button">▶ 美式</button>' +
         '<button class="audio-btn" id="btn-aw-audio-uk" type="button">▶ 英式</button>' +
       '</div>' +
-      '<p class="article-word-meaning" id="aw-meaning">' + esc((entry.pos ? entry.pos + ' ' : '') + (entry.meaning || '')).replace(/\n/g, '<br>') + '</p>' +
+      '<p class="article-word-meaning" id="aw-meaning">' + esc(coreMeaningText(entry)).replace(/\n/g, '<br>') + '</p>' +
       '</div>';
     document.body.appendChild(overlay);
     articleWordOpen = true;
@@ -719,7 +738,7 @@
         if (!meaningEl) return;
         if (retry) {
           if (phEl && retry.phonetic) { phEl.textContent = retry.phonetic; phEl.style.display = ''; }
-          meaningEl.innerHTML = esc((retry.pos ? retry.pos + ' ' : '') + (retry.meaning || '')).replace(/\n/g, '<br>');
+          meaningEl.innerHTML = esc(coreMeaningText(retry)).replace(/\n/g, '<br>');
         } else {
           meaningEl.textContent = '这个词不在四级 / 六级词库里，暂无释义，可以听发音。';
         }
@@ -737,12 +756,10 @@
     var reviewDone = rec.reviewDone >= state.targets.review;
     return newDone && (reviewDone || dueCount() === 0);
   }
-  /* 今日任务全部完成（主按钮禁用条件）：新词与复习目标都达成，且生疏名单为空 */
+  /* 今日任务全部完成（主按钮禁用条件，v1.20 扇贝式）：新词目标达成，
+     且复习目标达成或当天已无到期词（不认识的词次日到期，不挡今天收尾） */
   function allDone() {
-    var rec = dayRec(todayStr());
-    return rec.newDone >= state.targets.newWords &&
-      rec.reviewDone >= state.targets.review &&
-      unfamiliarCount() === 0;
+    return studyComplete();
   }
   /* 拉取某日短文并写入缓存；失败返回 null */
   function fetchArticleForDate(dateStr, bust) {
@@ -1289,7 +1306,7 @@
      wrong: 累计错次数；correctCount: 累计答对次数；seenCount: 累计被记录的答题次数
      seen: 是否学过；lastDone: 当天计数日期（每词每天只计一次）
      firstSeen: 首次学到日期（建行时写死，永不更新；旧行用 lastDone 回填）
-     unfamiliar: 是否在生疏名单；removeProg: 生疏移出进度（连续复习答对 0/1 次，到 2 即移出） */
+     unfamiliar: 是否在生疏名单（生词本语义：不认识自动进、到期认识过关移出）；removeProg: 旧字段保留兼容，不再使用 */
   function progLevel(level, word) {
     var p = state.progress[level];
     if (!p[word]) p[word] = { stage: 0, next: '', wrong: 0, mastered: false, seen: false, lastDone: '', firstSeen: '', unfamiliar: false, removeProg: 0, seenCount: 0, correctCount: 0 };
@@ -1702,7 +1719,7 @@
       '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="exit-modal-title">' +
       '<div class="modal-title" id="exit-modal-title">' + (isLearn ? '退出背词？' : '退出刷题？') + '</div>' +
       '<p class="modal-text">' + (isLearn
-        ? '这一组还没背完，确定要退出吗？'
+        ? '这一轮还没背完，确定要退出吗？'
         : '这一轮还没答完，中途退出不记录成绩。确定要退出吗？') + '</p>' +
       '<div class="btn-row">' +
       '<button class="btn secondary" id="btn-exit-cancel" type="button">' + (isLearn ? '继续背词' : '继续刷题') + '</button>' +
@@ -1750,7 +1767,7 @@
     if (detailStack.length) { closeWordDetail(); return; }
     if (articleWordOpen) { closeArticleWord(); return; }
     if (exitDialogKind) { closeExitDialog(); return; }
-    if (screen === 'learn' || screen === 'learn-detail') { openExitDialog('learn'); return; }
+    if (screen === 'learn' || screen === 'learn-detail' || screen === 'learn-hint' || screen === 'learn-summary') { openExitDialog('learn'); return; }
     if (screen === 'quiz') { openExitDialog('quiz'); return; }
     if (screen === 'settings-legal') { renderSettings(); return; }
     if (screen === 'settings') { showView('me'); return; }
@@ -1893,7 +1910,7 @@
         '<div class="unfamiliar-head"><span class="sec-head" style="margin:0">' + tileHtml('alert', 'red') +
         '<h3 style="margin:0">生疏词 · ' + uc + ' 个</h3></span>' +
         '<button class="btn danger unfamiliar-review-btn" id="btn-review-unfamiliar" type="button">复习生疏词</button></div>' +
-        '<p class="muted">背过的词里错过 1 次的都在这里，会自动加入今日学习一起背，也可以单独复习一遍。在复习中答对 2 次就能移出，中间再错一次要重新计数。</p>' +
+        '<p class="muted">背词时不认识的词都在这里，到期时排在今日复习最前面，也可以单独复习一遍。到期复习时认识了，就移出生疏名单。</p>' +
         '</div>';
     }
     app.innerHTML =
@@ -2140,6 +2157,7 @@
       '<p class="legal-text">· 六级精选词库（2345 词）来自开源项目 qwerty-learner（github.com/Kaiyiwing/qwerty-learner），遵循 MIT 协议。</p>' +
       '<p class="legal-text">· 四级完整词库（4025 词）与六级完整词库（5278 词）的收词范围按《全国大学英语四、六级考试大纲（2016 年修订版）》附录词表整理，转录数据来自 exam-data/CETVocabulary（github.com/exam-data/CETVocabulary），中文释义主要来自 ECDICT（github.com/skywind3000/ECDICT）。</p>' +
       '<p class="legal-text">· 英汉词典（' + DICT_WORD_COUNT + ' 词）来自开源英汉词典 ECDICT（github.com/skywind3000/ECDICT），遵循 MIT 协议。</p>' +
+      '<p class="legal-text">· 单词考频（卡片上的「考频 N」）来自 exam-data/CETVocabulary（github.com/exam-data/CETVocabulary），按四六级、考研英语、专四专八约 200 套试卷文本统计词频（词形还原口径），数据按 CC BY-NC-SA 4.0 共享；为词级出现次数，义项级次数无可靠开放数据，故不拆分到义项。</p>' +
       '<p class="legal-text">· 单词发音与近义词 / 常用短语 / 单词联想数据来自有道词典在线服务；反义词数据来自 Datamuse（api.datamuse.com，基于 WordNet 词关联）。形近词由本应用用本地词库按拼写相近计算。</p>' +
       '<p class="legal-text">· 安卓应用框架 Capacitor（capacitorjs.com）遵循 MIT 协议。</p></div>' }
   ];
@@ -2210,46 +2228,49 @@
     });
   }
 
-  /* ---------- 背词：混合会话学习引擎（v1.5） ----------
-     会话构成（严格顺序）：生疏词（全部并入，哪怕未到期）→ 到期复习
-     （截断至 每日复习目标 − 今日已复习）→ 新词（随机抽，数量 = 每日新词目标 − 今日已学新词）。
-     7 词一组，同类词各自洗牌切组，生疏组在前、复习组其次、新词组最后；
-     拉词按 floor(达标数/2)*2 公式持续拉，每次最多 2 个，绝不跨种类边界。
-     点「认识」：之后再出现 4 次才达标；点「不认识」：之后再出现 7 次，
-     中途再点不认识就重新计 7 次；点认识后又点不认识同样重置为 7，
-     点不认识后点认识则在当前剩余次数上 -1。重复次数从点击之后算，不含第一次出现。
-     计数口径（与空间不同，见文件头）：每词每天只计一次（lastDone 守卫）、
-     每轮每词只进一阶（stageDone 守卫），35 个新词指 35 个不同的词。 */
-  var KNOW_REPEAT = 4;
-  var UNKNOWN_REPEAT = 7; // N = n + 3
-  var GROUP_SIZE = 7;
-  var session = null; // { title, list, groups, groupIdx, pool, rest, pulled, map, current, prevWord, knownMarks, unknownMarks, total }
+  /* ---------- 背词：扇贝式学习逻辑（v1.20，完全按扇贝单词走） ----------
+     今日队列：到期复习在前（生疏到期排最前、其后按逾期先后，截断至
+     每日复习上限 − 今日已复习），新词在后（随机抽，数量 = 每日新词目标
+     − 今日已学新词；复习上限为新词 ×3，见设置目标）。
+     分轮学习：每轮 7 词自评「认识/不认识」，另有小「太简单」。
+     - 认识 → 六模块详情确认 → 本轮过关、今天不再出现；
+     - 不认识 → 提示阶梯（例句提示 → 联想提示 → 详情，无例句/无联想
+       自动跳步）→ 回本轮尾部再现，直到认识过关；
+     - 太简单 → 标记已掌握（stage 6），不计今日新词配额、自动补抽新词。
+     每轮背完出小结（曾不认识的词红标）；今日全部完成时火苗弹窗优先、
+     不重复弹小结。复习调度 1/2/4/7/15/30 天记忆曲线（INTERVALS 同表，
+     旧阶段直接映射、到期日不提前不推后）：到期认识过关进一级，
+     不认识阶段重置、次日再见；生疏按生词本语义（不认识自动进，
+     到期认识过关移出）。判定只在首次自评时记录一次，轮内再现认识
+     只过关不重复记录；右上角小「不认识」改判/取消走快照回滚，
+     计数不重复、重复提交幂等；进入下一个词后上一词锁定。
+     计数口径：每词每天只计一次（lastDone 守卫），35 个新词指 35 个
+     不同的词（太简单不占配额、补抽的新词才计）。 */
+  var ROUND_SIZE = 7;
+  var session = null; // { title, list, queue, round, roundQueue, roundNo, map, current, currentItem, phase, presentationVerdict, detailOrigin, hintSteps, hintIdx, knownMarks, unknownMarks, easyMarks, total }
 
   function sessionState(word) {
-    if (!session.map[word]) session.map[word] = { kind: 'new', shown: 0, repeatsLeft: null, done: false, stageDone: false };
+    if (!session.map[word]) {
+      session.map[word] = {
+        kind: 'new', shown: 0, passed: false, done: false,
+        everUnknown: false, judgment: null, snapshot: null, replacement: null
+      };
+    }
     return session.map[word];
   }
   function isWordDone(word) {
-    var s = session.map[word];
-    return !!(s && s.done);
-  }
-  function chunkGroups(words) {
-    var groups = [];
-    for (var i = 0; i < words.length; i += GROUP_SIZE) groups.push(words.slice(i, i + GROUP_SIZE));
-    return groups;
+    var s = session && session.map[word];
+    return !!(s && s.passed);
   }
   function buildSession(items, title) {
-    // items: [{w, kind}]，kind 固定为 unfamiliar | review | new
-    var groups = [];
-    ['unfamiliar', 'review', 'new'].forEach(function (kind) {
-      var ks = shuffle(items.filter(function (it) { return it.kind === kind; }).map(function (it) { return it.w; }));
-      chunkGroups(ks).forEach(function (g) { groups.push(g); });
-    });
-    if (!groups.length) return null;
+    if (!items.length) return null;
     session = {
-      title: title, list: items, groups: groups, groupIdx: 0,
-      pool: groups[0].slice(), rest: groups.slice(1), pulled: 0, map: {},
-      current: null, prevWord: null, knownMarks: 0, unknownMarks: 0, total: items.length
+      title: title, list: items.slice(), queue: items.slice(),
+      round: [], roundQueue: [], roundNo: 0, map: {},
+      current: null, currentItem: null, phase: 'self',
+      presentationVerdict: null, detailOrigin: null,
+      hintSteps: [], hintIdx: 0, hintToken: 0,
+      knownMarks: 0, unknownMarks: 0, easyMarks: 0, total: items.length
     };
     items.forEach(function (it) { sessionState(it.w.word).kind = it.kind; });
     return session;
@@ -2258,22 +2279,16 @@
     closeExitDialog();
     var t = todayStr();
     var rec = dayRec(t);
-    var due = dueWords();
     var reviewCap = Math.max(0, state.targets.review - rec.reviewDone);
-    var reviews = due.slice(0, reviewCap);
-    var reviewSet = {};
-    reviews.forEach(function (w) { reviewSet[w.word] = 1; });
-    var items = [];
-    unfamiliarWords().forEach(function (w) {
-      if (!reviewSet[w.word]) items.push({ w: w, kind: 'unfamiliar' });
-    });
-    reviews.forEach(function (w) {
+    var items = dueWords().slice(0, reviewCap).map(function (w) {
       var p = peek(w.word);
-      items.push({ w: w, kind: (p && p.unfamiliar) ? 'unfamiliar' : 'review' });
+      return { w: w, kind: (p && p.unfamiliar) ? 'unfamiliar' : 'review' };
     });
     var newCap = Math.max(0, state.targets.newWords - rec.newDone);
-    sample(bank().filter(function (w) { var p = peek(w.word); return (!p || !p.seen) && !(p && p.unfamiliar); }), newCap)
-      .forEach(function (w) { items.push({ w: w, kind: 'new' }); });
+    sample(bank().filter(function (w) {
+      var p = peek(w.word);
+      return (!p || !p.seen) && !(p && p.unfamiliar);
+    }), newCap).forEach(function (w) { items.push({ w: w, kind: 'new' }); });
     if (!items.length) {
       screen = 'learn-empty';
       app.innerHTML = '<h2>背词 · ' + levelName() + '</h2><div class="card empty">' +
@@ -2285,7 +2300,7 @@
     }
     buildSession(items, '今日学习');
     enterLearnMode();
-    nextLearnCard();
+    startRound();
   }
   function startUnfamiliarReview() {
     closeExitDialog();
@@ -2294,7 +2309,7 @@
     var items = shuffle(list).map(function (w) { return { w: w, kind: 'unfamiliar' }; });
     buildSession(items, '生疏词复习');
     enterLearnMode();
-    nextLearnCard();
+    startRound();
   }
   function enterLearnMode() {
     document.body.classList.add('in-learn');
@@ -2305,82 +2320,178 @@
     syncStreakPill();
     showView('today');
   }
-  /* 拉词（持续公式）：每 2 个达标词对应拉入 2 个同类新词，每次最多 2 个 */
-  function syncPulls() {
-    if (!session || !session.pool.length) return;
-    var poolKind = sessionState(session.pool[0].word).kind;
-    var doneCount = session.pool.filter(function (w) { return isWordDone(w.word); }).length;
-    var remaining = 0;
-    session.rest.forEach(function (g) {
-      g.forEach(function (w) { if (sessionState(w.word).kind === poolKind) remaining += 1; });
-    });
-    var allowed = Math.min(remaining + session.pulled, Math.floor(doneCount / 2) * 2);
-    while (session.pulled < allowed && remaining > 0) {
-      var gi = -1;
-      for (var i = 0; i < session.rest.length; i++) {
-        if (session.rest[i].some(function (w) { return sessionState(w.word).kind === poolKind; })) { gi = i; break; }
-      }
-      if (gi < 0) break;
-      var g = session.rest[gi];
-      var take = Math.min(2, allowed - session.pulled, g.filter(function (w) { return sessionState(w.word).kind === poolKind; }).length);
-      var moved = 0;
-      while (moved < take && g.length) {
-        var idx = -1;
-        for (var j = 0; j < g.length; j++) {
-          if (sessionState(g[j].word).kind === poolKind) { idx = j; break; }
-        }
-        if (idx < 0) break;
-        session.pool.push(g.splice(idx, 1)[0]);
-        moved += 1;
-      }
-      if (!moved) break;
-      session.pulled += moved;
-      remaining -= moved;
-    }
+
+  /* ---------- 判定记录与快照回滚 ----------
+     首次自评判定记录一次（进度/阶段/生疏/当日计数）；改判或取消时
+     先恢复判定前快照再重新判定（或不判定），计数不重复、幂等。 */
+  function snapshotOf(item) {
+    var rec = dayRec(todayStr());
+    return {
+      prog: JSON.parse(JSON.stringify(prog(item.w.word))),
+      newDone: rec.newDone, reviewDone: rec.reviewDone,
+      knownMarks: session.knownMarks, unknownMarks: session.unknownMarks,
+      easyMarks: session.easyMarks,
+      everUnknown: sessionState(item.w.word).everUnknown
+    };
   }
-  function nextLearnCard() {
-    if (!session) return;
-    // 本组全部达标 → 下一组（rest 中第一个非空组，按建组顺序即同类优先）
-    while (true) {
-      var groupFinished = session.pool.length === 0 ||
-        session.pool.every(function (w) { return isWordDone(w.word); });
-      if (!groupFinished) break;
-      var ni = -1;
-      for (var i = 0; i < session.rest.length; i++) {
-        if (session.rest[i].length) { ni = i; break; }
+  function restoreSnapshot(item) {
+    var s = sessionState(item.w.word);
+    if (!s.snapshot) return false;
+    var snap = s.snapshot;
+    state.progress[currentBank().progKey][item.w.word] = JSON.parse(JSON.stringify(snap.prog));
+    var rec = dayRec(todayStr());
+    rec.newDone = snap.newDone;
+    rec.reviewDone = snap.reviewDone;
+    session.knownMarks = snap.knownMarks;
+    session.unknownMarks = snap.unknownMarks;
+    session.easyMarks = snap.easyMarks;
+    s.everUnknown = snap.everUnknown;
+    if (s.replacement) {
+      var rw = s.replacement;
+      session.queue = session.queue.filter(function (it) { return it.w.word !== rw; });
+      session.roundQueue = session.roundQueue.filter(function (it) { return it.w.word !== rw; });
+      session.list = session.list.filter(function (it) { return it.w.word !== rw; });
+      delete session.map[rw];
+      session.total = session.list.length;
+      s.replacement = null;
+    }
+    s.judgment = null;
+    s.snapshot = null;
+    save();
+    return true;
+  }
+  function drawReplacement(item) {
+    var inSession = {};
+    session.list.forEach(function (it) { inSession[it.w.word] = 1; });
+    var pool = bank().filter(function (w) {
+      var p = peek(w.word);
+      return (!p || !p.seen) && !(p && p.unfamiliar) && !inSession[w.word];
+    });
+    if (!pool.length) return;
+    var w = sample(pool, 1)[0];
+    var it = { w: w, kind: 'new' };
+    session.list.push(it);
+    session.roundQueue.push(it); // 补抽进本轮尾部，不等下一轮
+    session.total = session.list.length;
+    sessionState(w.word).kind = 'new';
+    sessionState(item.w.word).replacement = w.word;
+  }
+  /* verdict: 'known' | 'unknown' | 'easy'。同判定重复提交直接返回（幂等）；
+     改判先回滚旧判定。返回是否真的记录了新判定。 */
+  function applyJudgment(item, verdict) {
+    var s = sessionState(item.w.word);
+    if (s.judgment === verdict) return false;
+    if (s.judgment) restoreSnapshot(item);
+    s.snapshot = snapshotOf(item);
+    var p = prog(item.w.word);
+    var t = todayStr();
+    var kind = item.kind;
+    var isNew = !p.seen;
+    if (isNew) { p.seen = true; if (!p.firstSeen) p.firstSeen = t; }
+    if (!p.firstSeen) p.firstSeen = t;
+    p.seenCount += 1;
+    if (verdict === 'known') {
+      p.correctCount += 1;
+      session.knownMarks += 1;
+      if (p.stage < MAX_STAGE) {
+        p.stage += 1;
+        p.next = addDays(t, INTERVALS[p.stage]);
       }
-      if (ni < 0) { renderLearnDone(); return; }
-      session.pool = session.rest.splice(ni, 1)[0];
-      session.groupIdx += 1;
-      session.pulled = 0;
+      // 生词本语义：到期复习认识过关移出生疏（新词首次认识不移出——
+      // 新词本就不在生疏里；改判回认识时快照已恢复原状态）
+      if (kind !== 'new' && p.unfamiliar) { p.unfamiliar = false; p.removeProg = 0; }
+    } else if (verdict === 'unknown') {
+      p.wrong += 1;
+      session.unknownMarks += 1;
+      s.everUnknown = true;
+      p.stage = 0;
+      p.next = addDays(t, 1); // 阶段重置、次日再见
+      p.unfamiliar = true;
+      p.removeProg = 0;
+    } else { // easy：太简单，标记已掌握
+      p.correctCount += 1;
+      session.easyMarks += 1;
+      p.stage = MAX_STAGE;
+      p.next = '';
+      p.unfamiliar = false;
+      p.removeProg = 0;
     }
-    if (!session.pool.length) { renderLearnDone(); return; }
-    syncPulls();
-    // 优先选本组内还没出现过的词；都没有时在全部未达标词里随机；尽量不与上一张相同
-    var pool = session.pool.filter(function (w) { return !isWordDone(w.word); });
-    if (!pool.length) { renderLearnDone(); return; }
-    var fresh = pool.filter(function (w) { return sessionState(w.word).shown === 0; });
-    var candidates = fresh.length ? fresh : pool;
-    if (candidates.length > 1) {
-      var notPrev = candidates.filter(function (w) { return w.word !== session.prevWord; });
-      if (notPrev.length) candidates = notPrev;
+    // 当日计数：每词每天只计一次；太简单的新词不占新词配额
+    if (p.lastDone !== t) {
+      p.lastDone = t;
+      var rec = dayRec(t);
+      if (kind === 'new') { if (verdict !== 'easy') rec.newDone += 1; }
+      else rec.reviewDone += 1;
     }
-    var w = candidates[Math.floor(Math.random() * candidates.length)];
-    session.current = w;
-    session.prevWord = w.word;
-    sessionState(w.word).shown += 1;
-    renderLearnCard();
+    s.judgment = verdict;
+    save();
+    if (verdict === 'easy' && kind === 'new') drawReplacement(item);
+    return true;
   }
 
-  /* 会话内已完成词数（去重后） */
+  /* ---------- 轮次推进 ---------- */
+  function startRound() {
+    if (!session) return;
+    if (!session.queue.length) { renderLearnDone(); return; }
+    session.round = session.queue.splice(0, ROUND_SIZE);
+    session.roundQueue = session.round.slice();
+    session.roundNo += 1;
+    presentNext();
+  }
+  function presentNext() {
+    var item = session.roundQueue.shift();
+    if (!item) { advanceLearn(); return; }
+    session.currentItem = item;
+    session.current = item.w;
+    session.phase = 'self';
+    session.presentationVerdict = null;
+    session.detailOrigin = null;
+    sessionState(item.w.word).shown += 1;
+    renderLearnCard();
+  }
+  function advanceLearn() {
+    session.current = null;
+    session.currentItem = null;
+    session.presentationVerdict = null;
+    session.detailOrigin = null;
+    if (session.roundQueue.length) { presentNext(); return; }
+    if (session.queue.length) { renderRoundSummary(); return; }
+    renderLearnDone();
+  }
+  function passCurrent() {
+    var item = session.currentItem;
+    if (!item) return;
+    var s = sessionState(item.w.word);
+    s.passed = true;
+    s.done = true;
+    s.snapshot = null; // 进入下一个词后上一词锁定，不再回滚
+    advanceLearn();
+  }
+  function requeueCurrent() {
+    var item = session.currentItem;
+    if (!item) return;
+    session.roundQueue.push(item); // 回本轮尾部再现
+    advanceLearn();
+  }
+  /* 详情页「下一个」/ 测试钩子：不认识回尾部再现，认识/太简单过关；
+     小结页则开始下一轮。 */
+  function nextLearnCard() {
+    if (!session) return;
+    if (session.phase === 'summary') { startRound(); return; }
+    if (!session.currentItem) { advanceLearn(); return; }
+    if (session.presentationVerdict === 'unknown') requeueCurrent();
+    else passCurrent();
+  }
+
+  /* 会话内已过关词数（去重后） */
   function sessionDoneTotal() {
     var n = 0;
     session.list.forEach(function (it) { if (isWordDone(it.w.word)) n += 1; });
     return n;
   }
   /* 背词进度区：一条总进度条，条上方文字显示「需要新背诵的」与
-     「需要复习的」进度（已背/总数；生疏词计入需要复习的，
-     两项总数之和与总进度条一致）。卡片页与详情页共用。 */
+     「需要复习的」进度（已过关/总数；生疏词计入需要复习的）。
+     卡片页、提示阶梯、详情页共用。 */
   function sessionProgressHtml() {
     var total = session.total || 0;
     var done = sessionDoneTotal();
@@ -2404,13 +2515,14 @@
       '<div class="bar-track" role="progressbar" aria-label="学习进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '">' +
       '<div class="bar-fill" style="transform:scaleX(' + (pct / 100) + ');background:var(--cornflower)"></div></div></div>';
   }
-  function groupTitleLine() {
-    var totalGroups = session.groups.length;
-    var groupsLeft = 0;
-    session.rest.forEach(function (g) { if (g.length) groupsLeft += 1; });
-    var n = Math.min(totalGroups, totalGroups - groupsLeft);
-    var poolDone = session.pool.filter(function (w) { return isWordDone(w.word); }).length;
-    return '第 ' + n + ' 组 / 共 ' + totalGroups + ' 组 · ' + poolDone + ' / ' + session.pool.length;
+  function roundTitleLine() {
+    var remaining = session.queue.length + session.roundQueue.length +
+      (session.currentItem ? 1 : 0);
+    var roundsLeft = Math.ceil(remaining / ROUND_SIZE);
+    var totalRounds = session.roundNo + Math.max(0, roundsLeft - 1);
+    var roundDone = session.round.filter(function (it) { return isWordDone(it.w.word); }).length;
+    return '第 ' + session.roundNo + ' 轮 / 共 ' + Math.max(session.roundNo, totalRounds) +
+      ' 轮 · 本轮 ' + roundDone + ' / ' + session.round.length;
   }
   function kindBadge(kind) {
     if (kind === 'unfamiliar') return '<span class="kind-badge kind-unfamiliar">生疏词</span>';
@@ -2448,29 +2560,60 @@
     var ex = document.getElementById('btn-learn-exit');
     if (ex) ex.addEventListener('click', function () { openExitDialog('learn'); });
   }
+  /* 右上角小「不认识」补救按钮：未选中玻璃描边灰字，选中生疏红。
+     自评页点它等同左下角「不认识」；提示阶梯/详情里呈选中态，
+     再点取消（详情里恢复原判定，阶梯/不认识详情里撤销判定回自评页）。 */
+  function unknownToggleHtml(selected) {
+    return '<button class="unknown-toggle' + (selected ? ' selected' : '') + '" id="btn-unknown-toggle" type="button" ' +
+      'aria-pressed="' + (selected ? 'true' : 'false') + '" title="不认识">不认识</button>';
+  }
+  function bindUnknownToggle(handler) {
+    var b = document.getElementById('btn-unknown-toggle');
+    if (b) b.addEventListener('click', function (ev) { ev.stopPropagation(); handler(); });
+  }
+  function audioPillsHtml() {
+    return '<div class="audio-row">' +
+      '<span class="audio-btn" id="btn-audio-us" role="button" tabindex="0">▶ 美式</span>' +
+      '<span class="audio-btn" id="btn-audio-uk" role="button" tabindex="0">▶ 英式</span>' +
+      '</div>';
+  }
+  function bindAudioPills(word) {
+    function bindOne(id, type) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('click', function (ev) { ev.stopPropagation(); playSingleAccent(word, type); });
+      el.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); playSingleAccent(word, type); }
+      });
+    }
+    bindOne('btn-audio-us', 2);
+    bindOne('btn-audio-uk', 1);
+  }
 
+  /* 自评页：先自评认识/不认识（另有小「太简单」），点卡片可翻看常考义项 */
   function renderLearnCard() {
-    var w = session.current;
-    if (!w) { renderLearnDone(); return; }
+    var item = session.currentItem;
+    if (!item) { advanceLearn(); return; }
+    var w = item.w;
     screen = 'learn';
+    session.phase = 'self';
     var s = sessionState(w.word);
+    var badges = examBadgesHtml(w.word);
     app.innerHTML =
-      learnHeaderHtml(esc(groupTitleLine())) +
+      learnHeaderHtml(esc(roundTitleLine())) +
       sessionProgressHtml() +
       '<div class="flashcard" id="card">' +
+        unknownToggleHtml(false) +
         '<div class="front">' +
-          '<div class="kind-row">' + kindBadge(s.kind) + '</div>' +
+          '<div class="kind-row">' + kindBadge(s.kind) + badges + '</div>' +
           '<div class="word ' + headwordSizeClass(w.word, 'lg') + '">' + esc(w.word) + '</div>' +
           '<div class="phonetic">' + esc(w.phonetic) + '</div>' +
-          '<div class="audio-row">' +
-            '<span class="audio-btn" id="btn-audio-us" role="button" tabindex="0">▶ 美式</span>' +
-            '<span class="audio-btn" id="btn-audio-uk" role="button" tabindex="0">▶ 英式</span>' +
-          '</div>' +
-          '<div class="hint">点卡片看释义</div>' +
+          audioPillsHtml() +
+          '<div class="hint">先想一想，认识还是不认识 · 点卡片看释义</div>' +
         '</div>' +
         '<div class="back" style="display:none">' +
-          '<div><span class="pos">' + esc(w.pos) + '</span></div>' +
-          '<div class="meaning">' + esc(w.meaning) + '</div>' +
+          '<div class="meaning">' + esc(coreMeaningText(w)) +
+          '<span class="core-badge">常考义项</span></div>' +
           (w.example ? '<div class="example">' + esc(w.example) + '</div>' +
           '<div class="example-cn">' + esc(w.example_cn) + '</div>' : '') +
         '</div>' +
@@ -2478,7 +2621,10 @@
       '<div class="btn-row learn-actions">' +
         '<button class="btn danger-ghost" id="btn-unknown">✕ 不认识</button>' +
         '<button class="btn" id="btn-known">✓ 认识</button>' +
-      '</div>';
+      '</div>' +
+      (!s.judgment
+        ? '<div class="easy-row"><button class="easy-btn" id="btn-easy" type="button">太简单，已掌握</button></div>'
+        : '');
     bindLearnHeader();
     var card = document.getElementById('card');
     card.addEventListener('click', function () {
@@ -2488,81 +2634,186 @@
       back.style.display = flipped ? 'none' : '';
       if (!flipped) animateCardSoft(card);
     });
-    function bindAudioPill(id, type) {
-      var el = document.getElementById(id);
-      if (!el) return;
-      el.addEventListener('click', function (ev) { ev.stopPropagation(); playSingleAccent(w.word, type); });
-      el.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); playSingleAccent(w.word, type); }
-      });
-    }
-    bindAudioPill('btn-audio-us', 2);
-    bindAudioPill('btn-audio-uk', 1);
+    bindAudioPills(w.word);
+    bindUnknownToggle(function () { answerLearn(false); });
     document.getElementById('btn-known').addEventListener('click', function () { answerLearn(true); });
     document.getElementById('btn-unknown').addEventListener('click', function () { answerLearn(false); });
+    var easyBtn = document.getElementById('btn-easy');
+    if (easyBtn) easyBtn.addEventListener('click', function () { answerEasy(); });
     animateCardSoft(card);
     // 每次出现自动播放发音：先美式，后英式
     playWordAudio(w.word);
   }
 
-  /* 记录一次点按（背词会话）：更新进度、艾宾浩斯阶段、生疏状态与当日计数。
-     每词每天只计一次（lastDone 守卫）、每轮每词只进一阶（stageDone 守卫）。 */
-  function recordTap(w, known, kind) {
-    var s = sessionState(w.word);
-    var p = prog(w.word);
-    var t = todayStr();
-    var isNew = !p.seen;
-    if (isNew) { p.seen = true; p.firstSeen = t; }
-    if (!p.firstSeen) p.firstSeen = t;
-    p.seenCount += 1;
-    if (known) p.correctCount += 1; else p.wrong += 1;
-    if (!s.stageDone) {
-      if (known) {
-        if (p.stage < MAX_STAGE) {
-          p.stage += 1;
-          p.next = addDays(t, INTERVALS[p.stage]);
-        }
-      } else {
-        p.stage = 0;
-        p.next = t;
-      }
-      s.stageDone = true;
-    }
-    if (!known) {
-      p.unfamiliar = true;
-      p.removeProg = 0;
-    } else if (kind !== 'new') {
-      // 复习语境答对：计入生疏移出进度；新词重复出现不计
-      if (p.unfamiliar) {
-        p.removeProg += 1;
-        if (p.removeProg >= UNFAMILIAR_CLEAR) { p.unfamiliar = false; p.removeProg = 0; }
-      }
-    }
-    // 当日计数：每个词每天只计一次
-    if (p.lastDone !== t) {
-      p.lastDone = t;
-      var rec = dayRec(t);
-      if (kind === 'new') rec.newDone += 1; else rec.reviewDone += 1;
-    }
-    save();
-    // 重复次数状态机（不含第一次出现）
-    if (s.repeatsLeft == null) {
-      s.repeatsLeft = known ? KNOW_REPEAT : UNKNOWN_REPEAT;
-    } else if (known) {
-      s.repeatsLeft -= 1;
+  function answerLearn(known) {
+    var item = session && session.currentItem;
+    if (!item) return;
+    var s = sessionState(item.w.word);
+    if (known) {
+      // 轮内再现认识只过关、不重复记录（判定已在首次自评时记录）
+      if (!s.judgment) applyJudgment(item, 'known');
+      session.presentationVerdict = 'known';
+      session.detailOrigin = 'known';
+      renderWordDetail(item.w, true, true, item.kind);
     } else {
-      s.repeatsLeft = UNKNOWN_REPEAT;
+      if (s.judgment !== 'unknown') applyJudgment(item, 'unknown');
+      session.presentationVerdict = 'unknown';
+      session.detailOrigin = 'unknown';
+      startHintLadder(item);
     }
-    if (s.repeatsLeft <= 0) s.done = true;
+  }
+  function answerEasy() {
+    var item = session && session.currentItem;
+    if (!item) return;
+    if (sessionState(item.w.word).judgment) return;
+    applyJudgment(item, 'easy');
+    session.presentationVerdict = 'easy';
+    session.detailOrigin = 'easy';
+    renderWordDetail(item.w, true, true, item.kind);
   }
 
-  function answerLearn(known) {
-    var w = session.current;
-    if (!w) return;
-    var s = sessionState(w.word);
-    if (known) session.knownMarks += 1; else session.unknownMarks += 1;
-    recordTap(w, known, s.kind);
-    renderWordDetail(w, true, known, s.kind);
+  /* ---------- 提示阶梯：例句提示 → 联想提示 → 详情 ---------- */
+  function startHintLadder(item) {
+    var steps = [];
+    if (item.w.example) steps.push('example');
+    steps.push('assoc');
+    session.hintSteps = steps;
+    session.hintIdx = 0;
+    session.phase = 'hint';
+    renderHintStep();
+  }
+  function maskExampleWord(example, word) {
+    var re = new RegExp('\\b' + String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\w*', 'gi');
+    return String(example || '').replace(re, '＿＿＿＿');
+  }
+  function renderHintStep() {
+    var item = session.currentItem;
+    if (!item) return;
+    if (session.hintIdx >= session.hintSteps.length) {
+      session.detailOrigin = 'unknown';
+      renderWordDetail(item.w, true, false, item.kind);
+      return;
+    }
+    var step = session.hintSteps[session.hintIdx];
+    var w = item.w;
+    screen = 'learn-hint';
+    session.phase = 'hint';
+    var token = ++session.hintToken;
+    var bodyHtml;
+    if (step === 'example') {
+      bodyHtml = '<div class="hint-step-label">例句提示</div>' +
+        '<div class="example hint-example">' + esc(maskExampleWord(w.example, w.word)) + '</div>' +
+        (w.example_cn ? '<div class="example-cn">' + esc(w.example_cn) + '</div>' : '');
+    } else {
+      bodyHtml = '<div class="hint-step-label">联想提示</div>' +
+        '<div class="hint-assoc" id="hint-assoc-body"><p class="muted">正在整理联想…</p></div>';
+    }
+    app.innerHTML =
+      learnHeaderHtml(esc(roundTitleLine())) +
+      sessionProgressHtml() +
+      '<div class="flashcard hint-card" id="card">' +
+        unknownToggleHtml(true) +
+        '<div class="kind-row">' + kindBadge(item.kind) +
+        '<span class="kind-badge kind-unknown">不认识</span>' + examBadgesHtml(w.word) + '</div>' +
+        '<div class="word ' + headwordSizeClass(w.word, 'lg') + '">' + esc(w.word) + '</div>' +
+        '<div class="phonetic">' + esc(w.phonetic) + '</div>' +
+        audioPillsHtml() +
+        '<div class="hint-body">' + bodyHtml + '</div>' +
+      '</div>' +
+      '<div class="btn-row learn-actions">' +
+        '<button class="btn" id="btn-hint-next">没想起来</button>' +
+      '</div>';
+    bindLearnHeader();
+    bindAudioPills(w.word);
+    bindUnknownToggle(function () { cancelUnknownToSelf(); });
+    document.getElementById('btn-hint-next').addEventListener('click', function () {
+      session.hintIdx += 1;
+      renderHintStep();
+    });
+    animateCardSoft(document.getElementById('card'));
+    playWordAudio(w.word);
+    if (step === 'assoc') {
+      fetchWordExtras(w.word).then(function (ex) {
+        if (!session || token !== session.hintToken || session.phase !== 'hint') return;
+        var body = document.getElementById('hint-assoc-body');
+        if (!body) return;
+        var story = ex && ex.assoc ? (ex.assoc.story || ex.assoc) : '';
+        if (story && typeof story === 'string') {
+          body.innerHTML = '<div class="assoc-box"><p style="margin:0">' + esc(story) + '</p></div>';
+        } else {
+          // 无联想自动跳步，进详情
+          session.hintIdx += 1;
+          renderHintStep();
+        }
+      }).catch(function () {
+        if (!session || token !== session.hintToken) return;
+        session.hintIdx += 1;
+        renderHintStep();
+      });
+    }
+  }
+  /* 提示阶梯/不认识详情里点右上角取消：撤销判定，回自评页 */
+  function cancelUnknownToSelf() {
+    var item = session && session.currentItem;
+    if (!item) return;
+    restoreSnapshot(item);
+    session.presentationVerdict = null;
+    session.detailOrigin = null;
+    renderLearnCard();
+  }
+  /* 详情卡片右上角小「不认识」：核心补救场景——点了「认识」（或太简单）
+     进卡片后发现实际不认识，点中改判；再点取消恢复原判定过关。
+     从不认识阶梯进详情的，点它取消则撤销判定回自评页。 */
+  function toggleUnknownInDetail() {
+    var item = session && session.currentItem;
+    if (!item) return;
+    if (session.presentationVerdict === 'unknown') {
+      if (session.detailOrigin === 'known' || session.detailOrigin === 'easy') {
+        var orig = session.detailOrigin;
+        restoreSnapshot(item);
+        applyJudgment(item, orig);
+        session.presentationVerdict = orig;
+        renderWordDetail(item.w, true, true, item.kind);
+      } else {
+        cancelUnknownToSelf();
+      }
+    } else {
+      applyJudgment(item, 'unknown');
+      session.presentationVerdict = 'unknown';
+      renderWordDetail(item.w, true, false, item.kind);
+    }
+  }
+
+  /* 每轮小结：本轮词一览，曾不认识的词红标；点「继续下一轮」推进。
+     今日全部完成时不走小结、直接完成页 + 火苗弹窗（不重复弹）。 */
+  function renderRoundSummary() {
+    stopAudio();
+    screen = 'learn-summary';
+    session.phase = 'summary';
+    var rows = session.round.map(function (it) {
+      var s = sessionState(it.w.word);
+      var red = s.everUnknown;
+      return '<div class="word-row summary-row' + (red ? ' summary-unknown' : '') + '">' +
+        '<div class="row-top"><span class="w">' + esc(it.w.word) +
+        (red ? ' <span class="kind-badge kind-unknown">曾不认识</span>' : '') +
+        (s.judgment === 'easy' ? ' <span class="kind-badge kind-known">太简单</span>' : '') +
+        '</span><span class="ph">' + esc(it.w.phonetic || '') + '</span></div>' +
+        '<div class="m">' + esc(coreMeaningText(it.w)) + '</div></div>';
+    }).join('');
+    var unknownCount = session.round.filter(function (it) {
+      return sessionState(it.w.word).everUnknown;
+    }).length;
+    app.innerHTML =
+      learnHeaderHtml('第 ' + session.roundNo + ' 轮小结') +
+      sessionProgressHtml() +
+      '<div class="card"><p class="result-big">第 ' + session.roundNo + ' 轮背完了</p>' +
+      '<p class="muted" style="text-align:center">本轮 ' + session.round.length + ' 个词' +
+      (unknownCount ? '，其中 ' + unknownCount + ' 个曾不认识（红标），已进生疏名单、明天再见。' : '，全部认识。') +
+      '</p></div>' + rows +
+      '<button class="btn block" id="btn-summary-next">继续下一轮</button>';
+    bindLearnHeader();
+    document.getElementById('btn-summary-next').addEventListener('click', function () { startRound(); });
+    animatePage(true);
   }
 
   function renderLearnDone() {
@@ -2571,11 +2822,13 @@
     var total = session ? session.total : 0;
     var known = session ? session.knownMarks : 0;
     var unknown = session ? session.unknownMarks : 0;
+    var easy = session ? session.easyMarks : 0;
     app.innerHTML =
-      '<h2>这一组背完了</h2>' +
+      '<h2>这一轮背完了</h2>' +
       '<div class="card"><p class="result-big">' + total + ' 个词都背完了。</p>' +
-      '<p class="muted" style="text-align:center">认识 ' + known + ' 次 · 不认识 ' + unknown + ' 次' +
-      (unknown > 0 ? '，不认识的词已加入「生疏」名单。' : '') + '</p>' +
+      '<p class="muted" style="text-align:center">认识 ' + known + ' 个 · 不认识 ' + unknown + ' 个' +
+      (easy ? ' · 太简单 ' + easy + ' 个' : '') +
+      (unknown > 0 ? '，不认识的词已加入「生疏」名单，明天再见。' : '') + '</p>' +
       '<button class="btn block" id="btn-done-back">返回</button></div>';
     document.body.classList.remove('in-learn');
     session = null;
@@ -2586,6 +2839,143 @@
     document.getElementById('btn-done-back').addEventListener('click', function () { showView('today'); });
     // 背完一组单词：弹出火苗动画（只写「已经连续 n 天」，不显示等级条件）
     showFlamePopup();
+  }
+
+  /* ---------- 释义精简与考频标注（v1.20） ----------
+     背词详情/翻卡/小结/刷题/短文小窗只给 1–2 个高频常用义项（标「常考义项」），
+     查词（全屏搜索/词库点词）给全义项，并加四级/六级高频（或四级词/六级词）
+     徽标与词级「考频 N」徽标。义项取舍口径：现有数据无单义项频率字段，
+     按词典释义顺序取每词性首个主干义项（最多 2 个词性、每义项最多 3 个
+     同义 chunk），砍旧义/网络义/人名/专业领域义项；局限如 present 的
+     vt.提出/呈现因顺序被砍，查词时全义可见。
+     考频数据：data/examfreq.js（window.CET_EXAM_FREQ），exam-data/CETVocabulary
+     真实词频，约 200 套四六级/考研/专四专八混合试卷统计（词形还原口径），
+     CC BY-NC-SA 4.0，随包离线打包；义项级次数无可靠数据、不拆编；
+     无数据词不显示次数徽标。分档：≥200 实心朱红、40–199 浅红、1–39 灰。 */
+  var EXAM_FREQ = window.CET_EXAM_FREQ || {};
+  function examFreqOf(word) {
+    var n = EXAM_FREQ[String(word || '').toLowerCase()];
+    return (typeof n === 'number' && n > 0) ? n : 0;
+  }
+  var wordLevelCache = null;
+  function wordLevelOf(word) {
+    // 词的考试级别：六级新增词为六级，其余大纲词为四级；只在六级精选出现的为六级
+    var refs = [WORDS.cet4, WORDS.cet6, WORDS.cet4Full, WORDS.cet6Full];
+    if (!wordLevelCache || wordLevelCache.refs.some(function (r, i) { return r !== refs[i]; })) {
+      var map = {};
+      (WORDS.cet6 || []).forEach(function (w) { if (w && w.word) map[w.word.toLowerCase()] = 'cet6'; });
+      (WORDS.cet4 || []).forEach(function (w) { if (w && w.word) map[w.word.toLowerCase()] = 'cet4'; });
+      (WORDS.cet4Full || []).forEach(function (w) { if (w && w.word) map[w.word.toLowerCase()] = 'cet4'; });
+      (WORDS.cet6Full || []).forEach(function (w) {
+        if (w && w.word) map[w.word.toLowerCase()] = w.cet6_addition ? 'cet6' : 'cet4';
+      });
+      wordLevelCache = { refs: refs, map: map };
+    }
+    return wordLevelCache.map[String(word || '').toLowerCase()] || null;
+  }
+  function examBadgesHtml(word) {
+    var level = wordLevelOf(word);
+    var freq = examFreqOf(word);
+    var out = '';
+    if (level) {
+      var label = (level === 'cet4' ? '四级' : '六级') + (freq >= 40 ? '高频' : '词');
+      out += '<span class="exam-badge exam-level' + (freq >= 40 ? ' is-hot' : '') + '">' + label + '</span>';
+    }
+    if (freq > 0) {
+      var tier = freq >= 200 ? 'freq-high' : (freq >= 40 ? 'freq-mid' : 'freq-low');
+      out += '<span class="exam-badge ' + tier + '" title="约 200 套四六级/考研/专四专八试卷文本中的出现次数">考频 ' + freq + '</span>';
+    }
+    return out;
+  }
+  var POS_MARK_RE = /(^|[；;。\n])\s*(vt|vi|v|n|adj|adv|prep|conj|pron|art|num|int|aux|abbr|a|ad|pl)\.\s*/g;
+  var DROP_SENSE_RE = /\[(网络|人名|计|医|法|经|化|物|生|地|军|体|乐|美|宗|哲|心|语|史|政|农|电|机|建|航|海|矿|冶|纺|食|药|天|气|水|林|牧|渔|商|贸|财|税|保|证|股|期|汇|银|保险)\]/;
+  /* 把释义拆成 [{pos, senses:[义项,...]}]：按词性标记分段，义项按 ； 分隔，
+     砍掉网络义/人名/专业领域义项（整组砍空则丢弃该组；全砍空时回退原文首义）。 */
+  function parseMeaningGroups(meaning, fallbackPos) {
+    var text = String(meaning || '').replace(/\r/g, '').trim();
+    if (!text) return [];
+    var groups = [];
+    var marks = [];
+    var m;
+    POS_MARK_RE.lastIndex = 0;
+    while ((m = POS_MARK_RE.exec(text)) !== null) {
+      marks.push({ pos: m[2] + '.', start: m.index, bodyStart: m.index + m[0].length });
+    }
+    function pushGroup(pos, body) {
+      var senses = String(body || '').split(/[；;]/).map(function (x) { return x.trim(); })
+        .filter(function (x) { return !!x; });
+      var kept = senses.filter(function (x) { return !DROP_SENSE_RE.test(x); });
+      if (kept.length) groups.push({ pos: pos || '', senses: kept });
+      return kept.length > 0;
+    }
+    if (!marks.length) {
+      if (!pushGroup(fallbackPos || '', text)) {
+        var first = text.split(/[；;]/)[0].trim();
+        if (first) groups.push({ pos: fallbackPos || '', senses: [first] });
+      }
+      return groups;
+    }
+    // 第一个词性标记之前的文字（如完整库的无词性释义）作为无词性组
+    var head = text.slice(0, marks[0].start).trim();
+    if (head) pushGroup('', head);
+    marks.forEach(function (mk, i) {
+      var end = (i + 1 < marks.length) ? marks[i + 1].start : text.length;
+      pushGroup(mk.pos, text.slice(mk.bodyStart, end));
+    });
+    if (!groups.length) {
+      var f = text.split(/[；;]/)[0].trim();
+      if (f) groups.push({ pos: fallbackPos || '', senses: [f] });
+    }
+    return groups;
+  }
+  function trimSynonyms(sense) {
+    // 每义项最多保留 3 个同义 chunk（按 ，、 分隔；括号内逗号不拆）
+    var parts = [];
+    var depth = 0, cur = '';
+    var str = String(sense || '');
+    for (var i = 0; i < str.length; i++) {
+      var ch = str[i];
+      if (ch === '（' || ch === '(') depth += 1;
+      if (ch === '）' || ch === ')') depth = Math.max(0, depth - 1);
+      if ((ch === '，' || ch === '、' || ch === ',') && depth === 0) {
+        parts.push(cur.trim()); cur = '';
+      } else cur += ch;
+    }
+    if (cur.trim()) parts.push(cur.trim());
+    return parts.filter(function (x) { return !!x; }).slice(0, 3).join('，');
+  }
+  /* 常考义项：最多 2 个词性组、每组首个主干义项（同义 chunk ≤3） */
+  function coreSenses(entry) {
+    var groups = parseMeaningGroups(entry && entry.meaning, entry && entry.pos);
+    return groups.slice(0, 2).map(function (g) {
+      return { pos: g.pos, sense: trimSynonyms(g.senses[0]) };
+    }).filter(function (x) { return !!x.sense; });
+  }
+  function coreMeaningText(entry) {
+    if (!entry || !entry.meaning) return '';
+    var core = coreSenses(entry);
+    if (!core.length) return String(entry.meaning).split('\n')[0];
+    return core.map(function (c) { return (c.pos ? c.pos + ' ' : '') + c.sense; }).join('；');
+  }
+  /* 释义区 HTML：mode='core' 只给常考义项；mode='full' 给全义项，
+     常考义项逐条加「常考义项」小标注。 */
+  function meaningHtml(entry, mode) {
+    if (!entry || !entry.meaning) return '<span class="muted">正在查词典…</span>';
+    var groups = parseMeaningGroups(entry.meaning, entry.pos);
+    if (!groups.length) return '<b>' + esc(entry.meaning).replace(/\n/g, '<br>') + '</b>';
+    if (mode === 'core') {
+      return coreSenses(entry).map(function (c) {
+        return '<div class="sense-row">' + (c.pos ? '<span class="pos">' + esc(c.pos) + '</span> ' : '') +
+          '<b>' + esc(c.sense) + '</b><span class="core-badge">常考义项</span></div>';
+      }).join('');
+    }
+    return groups.map(function (g, gi) {
+      return g.senses.map(function (sense, si) {
+        var isCore = gi < 2 && si === 0;
+        return '<div class="sense-row">' + (si === 0 && g.pos ? '<span class="pos">' + esc(g.pos) + '</span> ' : '') +
+          '<b>' + esc(sense) + '</b>' + (isCore ? '<span class="core-badge">常考义项</span>' : '') + '</div>';
+      }).join('');
+    }).join('');
   }
 
   /* ---------- 单词详情六模块共享组件（v1.18） ----------
@@ -2609,7 +2999,7 @@
     return s.length > 26 ? s.slice(0, 26) + '…' : s;
   }
   function wordChipHtml(word) {
-    var m = shortMeaning(localMeaningOf(word));
+    var m = shortMeaning(coreMeaningText({ meaning: localMeaningOf(word) }));
     return '<button class="word-chip" type="button" data-open-word="' + esc(word) + '">' + esc(word) +
       (m ? '<span class="chip-meaning">' + esc(m) + '</span>' : '') + '</button>';
   }
@@ -2700,19 +3090,19 @@
   }
   /* 详情卡片（六模块）：badgeRowHtml 可选（背词的种类/认识徽标）；
      异步模块（联想/短语/近义/形近/反义）先占位，loadDetailModules 填充。 */
-  function detailCardHtml(w, badgeRowHtml) {
-    return '<div class="card detail-card">' +
+  function detailCardHtml(w, badgeRowHtml, mode) {
+    var badges = examBadgesHtml(w.word);
+    return '<div class="card detail-card" data-meaning-mode="' + (mode === 'core' ? 'core' : 'full') + '">' +
       (badgeRowHtml || '') +
       '<div class="detail-word ' + headwordSizeClass(w.word, 'md') + '">' + esc(w.word) + '</div>' +
       '<div class="detail-ph" data-detail-ph>' + esc(w.phonetic || '') + '</div>' +
+      (badges ? '<div class="exam-badge-row">' + badges + '</div>' : '') +
       '<div class="audio-row">' +
         '<button class="audio-btn" type="button" data-audio-accent="2">▶ 美式</button>' +
         '<button class="audio-btn" type="button" data-audio-accent="1">▶ 英式</button>' +
       '</div>' +
       modSecHtml('', '释义',
-        '<div data-detail-meaning>' + (w.meaning
-          ? (w.pos ? '<span class="pos">' + esc(w.pos) + '</span> ' : '') + '<b>' + esc(w.meaning).replace(/\n/g, '<br>') + '</b>'
-          : '<span class="muted">正在查词典…</span>') + '</div>', 0) +
+        '<div data-detail-meaning>' + meaningHtml(w, mode === 'core' ? 'core' : 'full') + '</div>', 0) +
       modSecHtml('', '例句',
         w.example
           ? '<div class="ex">' + esc(w.example) + '</div><div class="ex-cn">' + esc(w.example_cn || '') + '</div>'
@@ -2759,8 +3149,9 @@
         if (!meanEl || !meanEl.isConnected) return;
         var hit = lookupArticleWord(w.word);
         if (hit && hit.meaning) {
-          meanEl.innerHTML = (hit.pos ? '<span class="pos">' + esc(hit.pos) + '</span> ' : '') +
-            '<b>' + esc(hit.meaning).replace(/\n/g, '<br>') + '</b>';
+          var cardEl = rootEl.querySelector ? rootEl.querySelector('.detail-card') : null;
+          var mode = cardEl && cardEl.getAttribute('data-meaning-mode') === 'core' ? 'core' : 'full';
+          meanEl.innerHTML = meaningHtml({ word: w.word, pos: hit.pos, meaning: hit.meaning }, mode);
           var phEl = $('[data-detail-ph]', rootEl);
           if (phEl && !phEl.textContent && hit.phonetic) phEl.textContent = hit.phonetic;
         } else {
@@ -2877,7 +3268,7 @@
       '<div class="detail-page-head">' +
       '<button class="icon-btn" type="button" data-detail-back title="返回" aria-label="返回">‹</button>' +
       '<h2>单词详情</h2></div>' +
-      detailCardHtml(entry) + extraHtml + '</div>';
+      detailCardHtml(entry, '', (opts && opts.mode) || 'full') + extraHtml + '</div>';
     document.body.appendChild(page);
     detailStack.push({ el: page, word: entry.word });
     $('[data-detail-back]', page).addEventListener('click', closeWordDetail);
@@ -2916,8 +3307,7 @@
     if (!p || !p.seen) return '还没学过这个词' + (p && p.unfamiliar ? ' · 生疏词' : '');
     var parts = ['已背 ' + (p.seenCount || 0) + ' 次', '答错 ' + (p.wrong || 0) + ' 次'];
     if (p.unfamiliar) {
-      parts.push('生疏（已复习对 ' + (p.removeProg || 0) + '/2 次，再对 ' +
-        (UNFAMILIAR_CLEAR - (p.removeProg || 0)) + ' 次移出）');
+      parts.push('生疏（到期复习认识后移出）');
     }
     if (p.stage >= MAX_STAGE) parts.push('已掌握（艾宾浩斯第 ' + MAX_STAGE + ' 阶段）');
     else parts.push('艾宾浩斯第 ' + p.stage + ' 阶段 · 当前复习间隔：' + STAGE_LABELS[p.stage] +
@@ -2925,22 +3315,32 @@
     return parts.join(' · ');
   }
 
-  /* ---------- 背词详情页（点「认识」或「不认识」后都进入，点「下一个」才继续） ----------
-     六模块与叠页详情共用同一组件；非背词场景统一走 openWordDetail 叠页。 */
+  /* ---------- 背词详情页（认识/太简单直接进，不认识走完提示阶梯进） ----------
+     六模块与叠页详情共用同一组件，释义只给常考义项（core 模式）；
+     右上角小「不认识」补救按钮：点了「认识」进卡片发现实际不认识可改判，
+     再点取消恢复。非背词场景统一走 openWordDetail 叠页。 */
   function renderWordDetail(w, fromLearn, known, kind) {
     if (!fromLearn) { openWordDetail(w.word); return; }
     screen = 'learn-detail';
+    if (session) session.phase = 'detail';
     var doneWords = session ? sessionDoneTotal() : 0;
     var totalWords = session ? session.total : 0;
+    var verdict = session ? session.presentationVerdict : null;
+    var verdictBadge = verdict === 'easy'
+      ? '<span class="kind-badge kind-known">太简单 · 已掌握</span>'
+      : (verdict === 'unknown' || known === false
+        ? '<span class="kind-badge kind-unknown">不认识</span>'
+        : '<span class="kind-badge kind-known">认识</span>');
     var badgeRow = '<div class="kind-row" style="text-align:center">' + kindBadge(kind || 'new') +
-      (known === true ? '<span class="kind-badge kind-known">认识</span>' :
-        known === false ? '<span class="kind-badge kind-unknown">不认识</span>' : '') + '</div>';
+      verdictBadge + '</div>';
     app.innerHTML =
       '<div class="detail-head"><span class="detail-title">单词详情</span><span class="detail-count">' + doneWords + ' / ' + totalWords + '</span></div>' +
-      detailCardHtml(w, badgeRow) +
+      '<div class="learn-detail-wrap">' + unknownToggleHtml(verdict === 'unknown') +
+      detailCardHtml(w, badgeRow, 'core') + '</div>' +
       '<button class="btn detail-next" id="btn-detail-next">下一个 ›</button>';
     sessionProgressHtmlInsert();
     bindDetailAudio(app, w.word);
+    bindUnknownToggle(function () { toggleUnknownInDetail(); });
     document.getElementById('btn-detail-next').addEventListener('click', function () { nextLearnCard(); });
     animateCardSoft($('.detail-card'));
     // 详情页每次打开自动播放发音：先美式，后英式
@@ -2966,7 +3366,7 @@
     var total = counts.total;
     app.innerHTML =
       '<h2>刷题 · ' + levelName() + '</h2>' +
-      '<div class="card"><p class="muted" style="margin-top:0">四选一，答错的词会进「生疏」名单，可以只练生疏词；在复习里答对 2 次后移出。</p>' +
+      '<div class="card"><p class="muted" style="margin-top:0">四选一，答错的词会进「生疏」名单，可以只练生疏词；到期复习认识后移出。</p>' +
       '<h3 style="margin-top:0">出题范围</h3>' +
       '<div class="seg-track" id="scope-row"><span class="seg-thumb" aria-hidden="true"></span>' +
         '<button class="chip active" data-scope="learned" type="button">学过的词（' + lc + '）</button>' +
@@ -3076,8 +3476,9 @@
     var questions = picked.map(function (w) {
       var t = type === 'mixed' ? (Math.random() < 0.5 ? 'en2cn' : 'cn2en') : type;
       var stem, answer, key;
-      if (t === 'en2cn') { stem = w.word; answer = w.meaning; key = 'meaning'; }
-      else { stem = w.meaning; answer = w.word; key = 'word'; }
+      // 刷题只考常考义项（释义精简口径），干扰项同口径
+      if (t === 'en2cn') { stem = w.word; answer = coreMeaningText(w); key = 'meaning'; }
+      else { stem = coreMeaningText(w); answer = w.word; key = 'word'; }
       // 干扰项随机抽下标即可，不再为每道题整表 filter+洗牌（大词库出题更快）
       var distract = [];
       var usedIdx = {};
@@ -3088,12 +3489,14 @@
         if (usedIdx[di]) continue;
         usedIdx[di] = 1;
         var cand = all[di];
-        if (cand.word === w.word || cand[key] === answer || distract.indexOf(cand[key]) !== -1) continue;
-        distract.push(cand[key]);
+        var candVal = key === 'meaning' ? coreMeaningText(cand) : cand[key];
+        if (cand.word === w.word || candVal === answer || distract.indexOf(candVal) !== -1) continue;
+        distract.push(candVal);
       }
       if (distract.length < 3) {
         for (var fi = 0; fi < all.length && distract.length < 3; fi++) {
-          if (all[fi].word !== w.word && all[fi][key] !== answer && distract.indexOf(all[fi][key]) === -1) distract.push(all[fi][key]);
+          var fv = key === 'meaning' ? coreMeaningText(all[fi]) : all[fi][key];
+          if (all[fi].word !== w.word && fv !== answer && distract.indexOf(fv) === -1) distract.push(fv);
         }
       }
       var options = shuffle([answer].concat(distract));
@@ -3168,7 +3571,7 @@
       '答错了，正确答案是「' + esc(q.answer) + '」。' +
       (q.word.example ? '<div class="ex">' + esc(q.word.example) + '</div><div class="ex-cn">' + esc(q.word.example_cn) + '</div>' : '')) +
       '<div style="margin-top:10px"><button class="btn secondary" id="btn-q-detail" type="button">查看单词详情</button></div>';
-    document.getElementById('btn-q-detail').addEventListener('click', function () { openWordDetail(q.word.word); });
+    document.getElementById('btn-q-detail').addEventListener('click', function () { openWordDetail(q.word.word, { mode: 'core' }); });
     var nextBtn = document.getElementById('btn-next-q');
     nextBtn.style.display = '';
     nextBtn.textContent = quiz.idx + 1 >= quiz.questions.length ? '看结果' : '下一题';
@@ -3189,18 +3592,15 @@
       p.seenCount += 1;
       if (ok) {
         p.correctCount += 1;
-        if (!isNew && p.unfamiliar) {
-          // 复习答对：计入生疏移出进度
-          p.removeProg += 1;
-          if (p.removeProg >= UNFAMILIAR_CLEAR) { p.unfamiliar = false; p.removeProg = 0; }
-        }
+        // 生词本语义：到期复习认识过关移出生疏（刷题答对同口径）
+        if (!isNew && p.unfamiliar) { p.unfamiliar = false; p.removeProg = 0; }
         if (isNew && p.stage === 0) { p.stage = 1; p.next = addDays(t, INTERVALS[1]); }
       } else {
         p.wrong += 1;
         p.unfamiliar = true;
         p.removeProg = 0;
         p.stage = 0;
-        p.next = t;
+        p.next = addDays(t, 1);
       }
     });
     save();
@@ -3216,7 +3616,7 @@
     var listHtml = quiz.wrongList.length
       ? quiz.wrongList.map(function (w) {
           return '<div class="word-row" data-word="' + esc(w.word) + '" role="button" tabindex="0" aria-label="查看 ' + esc(w.word) + ' 详情"><div class="row-top"><span class="w">' + esc(w.word) + '</span>' +
-            '<span class="ph">' + esc(w.phonetic) + '</span></div><div class="m">' + esc(w.pos) + ' ' + esc(w.meaning) + '</div></div>';
+            '<span class="ph">' + esc(w.phonetic) + '</span></div><div class="m">' + esc(coreMeaningText(w)) + '</div></div>';
         }).join('')
       : '<p class="muted">全部答对，没有错词。</p>';
     app.innerHTML =
@@ -3277,7 +3677,7 @@
   function statusOf(w, progKey) {
     var p = peekLevel(progKey || currentBank().progKey, w.word);
     if (p && p.unfamiliar) {
-      return { tone: 'unfamiliar', label: p.removeProg >= 1 ? '生疏 · 再对 1 次移出' : '生疏' };
+      return { tone: 'unfamiliar', label: '生疏' };
     }
     if (!p || !p.seen) return { tone: 'new', label: '未学' };
     if (p.stage >= MAX_STAGE) return { tone: 'mastered', label: '已掌握' };
@@ -3375,9 +3775,10 @@
       var statusChip = '<span class="badge status-' + st.tone + '">' + esc(st.label) + '</span>';
       return '<div class="word-row" data-word="' + esc(w.word) + '" role="button" tabindex="0" aria-label="查看 ' + esc(w.word) + ' 详情">' +
         '<div class="row-top"><span class="w">' + esc(w.word) + ' ' + statusChip +
-        (w.cet6_addition ? ' <span class="badge status-learning">六级新增词</span>' : '') + '</span>' +
+        (w.cet6_addition ? ' <span class="badge status-learning">六级新增词</span>' : '') +
+        examBadgesHtml(w.word) + '</span>' +
         '<span class="ph">' + esc(w.phonetic || '') + '</span></div>' +
-        '<div class="m bank-row-meaning">' + esc(w.pos || '') + ' ' + esc(shortMeaning(w.meaning || '')) + '</div>' +
+        '<div class="m bank-row-meaning">' + esc(shortMeaning(coreMeaningText(w))) + '</div>' +
         '</div>';
     }).join('');
     function filterChip(value, label) {
@@ -3522,9 +3923,9 @@
           wordHtml = esc(e[0].slice(0, at)) + '<span class="match">' + esc(e[0].slice(at, at + q.length)) + '</span>' + esc(e[0].slice(at + q.length));
         }
         return '<button class="suggest-row dict-row" type="button" data-word="' + esc(e[0]) + '" style="--d:' + Math.min(i, 14) + '">' +
-          '<span class="suggest-word">' + wordHtml + '</span>' +
+          '<span class="suggest-word">' + wordHtml + '</span>' + examBadgesHtml(e[0]) +
           '<span class="suggest-ph">' + esc(e[1] || '') + '</span>' +
-          '<span class="suggest-meaning">' + esc(shortMeaning(e[2])) + '</span></button>';
+          '<span class="suggest-meaning">' + esc(shortMeaning(coreMeaningText({ meaning: e[2] }))) + '</span></button>';
       }).join('') + '</div>';
   }
   function bindDictRows() {
@@ -3707,8 +4108,17 @@
       planForNew: planForNew,
       getWheelValue: function () { return editingWheelValue; },
       answerLearn: answerLearn,
+      answerEasy: answerEasy,
       nextLearnCard: nextLearnCard,
-      recordTap: recordTap,
+      toggleUnknownInDetail: toggleUnknownInDetail,
+      applyJudgment: applyJudgment,
+      coreMeaningText: coreMeaningText,
+      coreSenses: coreSenses,
+      parseMeaningGroups: parseMeaningGroups,
+      meaningHtml: meaningHtml,
+      examFreqOf: examFreqOf,
+      examBadgesHtml: examBadgesHtml,
+      wordLevelOf: wordLevelOf,
       startQuiz: startQuiz,
       answerQuiz: answerQuiz,
       getQuiz: function () { return quiz; },

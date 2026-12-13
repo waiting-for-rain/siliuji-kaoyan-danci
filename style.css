@@ -1629,3 +1629,97 @@ html.skip-splash .splash { display: none; }
   .splash { transition: opacity 0.2s ease; }
   .seg-thumb { transition: none; }
 }
+
+/* v1.20 扇贝式背词：右上角小「不认识」补救按钮（小胶囊，不抢主按钮） */
+.flashcard, .learn-detail-wrap { position: relative; }
+.unknown-toggle {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  color: var(--dim);
+  background: linear-gradient(160deg, var(--glass-1), var(--glass-2));
+  border: 1px solid var(--border);
+  transition: transform 0.15s ease, background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+.unknown-toggle:active { transform: scale(0.94); }
+.unknown-toggle.selected {
+  color: #ffffff;
+  background: var(--vermillion);
+  border-color: var(--vermillion);
+}
+.learn-detail-wrap .unknown-toggle { top: 14px; right: 14px; }
+/* 太简单小按钮（自评页下方，克制不抢主按钮） */
+.easy-row { text-align: center; margin-top: 10px; }
+.easy-btn {
+  border: none;
+  background: transparent;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 14px;
+  border-radius: 999px;
+}
+.easy-btn:active { transform: scale(0.96); color: var(--ok); }
+/* 提示阶梯 */
+.hint-card { cursor: default; }
+.hint-body { margin-top: 20px; text-align: left; }
+.hint-step-label {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: 999px;
+  padding: 3px 10px;
+  margin-bottom: 10px;
+}
+.hint-example { font-size: 17px; line-height: 1.6; }
+.hint-assoc .assoc-box { font-size: 15px; line-height: 1.6; }
+/* 每轮小结：曾不认识的词红标 */
+.summary-row.summary-unknown .w { color: var(--vermillion); }
+.summary-row { cursor: default; }
+/* 考频与级别徽标（小而克制） */
+.exam-badge-row { text-align: center; margin-top: 8px; }
+.exam-badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  margin: 0 2px;
+  vertical-align: middle;
+}
+.exam-badge.exam-level { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); }
+.exam-badge.exam-level.is-hot { background: color-mix(in srgb, var(--vermillion) 12%, transparent); color: var(--vermillion); }
+.exam-badge.freq-high { background: var(--vermillion); color: #ffffff; }
+.exam-badge.freq-mid { background: color-mix(in srgb, var(--vermillion) 14%, transparent); color: var(--vermillion); }
+.exam-badge.freq-low { background: var(--border); color: var(--dim); }
+.suggest-row .exam-badge { flex: none; }
+.word-row .exam-badge { margin-left: 4px; }
+/* 常考义项小标注 */
+.core-badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  margin-left: 8px;
+  vertical-align: middle;
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  color: var(--ok);
+}
+.sense-row { margin: 4px 0; line-height: 1.55; }
+.sense-row .pos { color: var(--accent); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .unknown-toggle, .easy-btn { transition: none; }
+}
