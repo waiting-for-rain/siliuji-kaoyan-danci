@@ -9,7 +9,8 @@
 <script>
 /* 首屏前应用深浅模式与主题颜色，避免闪烁：
    深浅存 localStorage["cet-theme"]（无值跟随系统），
-   主题存 localStorage["cet-palette"]（白名单校验，无值/非法走默认流光溢彩） */
+   主题存 localStorage["cet-palette"]（白名单校验，无值/非法走默认流光溢彩），
+   跳过开屏存 localStorage["cet-skip-splash"]（'on' 时首帧即藏开屏防闪） */
 (function () {
   try {
     var saved = window.localStorage.getItem('cet-theme');
@@ -20,6 +21,9 @@
     var palette = window.localStorage.getItem('cet-palette');
     if (['liuguang', 'qingzhu', 'jiaofu', 'luori', 'yinghua'].indexOf(palette) !== -1) {
       document.documentElement.setAttribute('data-palette', palette);
+    }
+    if (window.localStorage.getItem('cet-skip-splash') === 'on') {
+      document.documentElement.classList.add('skip-splash');
     }
   } catch (e) {}
 })();
