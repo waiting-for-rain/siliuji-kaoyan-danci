@@ -51,6 +51,16 @@
    20 级最高 100 天，等级入口在「我的」标题旁、点开看各级条件；开屏动画
    （一句话纵向四列错落逐字显现，轻触可跳过）。交互动画以翻新版为蓝本：
    流畅、丝滑、有细节。
+   v1.19：设置新增「跳过开屏动画」开关（默认关，开启后打开软件直接进
+   今日页不播开屏，存 localStorage["cet-skip-splash"]，index.html 首帧
+   先藏开屏防闪）；设置目标重做——每日新词改滚轮选择（5/10/15…100，
+   每 5 个一档，吸附停靠、过档轻震动），每日复习不再手动设置、随新词
+   自动算（复习 = 新词 × 3，参考扇贝只定新词、复习由记忆曲线自动生成
+   约 2–3 倍、默认推荐 50+150 的 1:3；原 35+105 正好对齐），并显示
+   选中词库剩余未学词数、约多少天背完与预计完成日期（折叠/编辑都可见，
+   滚轮滚动实时更新）。旧设置迁移：新词为滚轮档位值时复习按 ×3 对齐，
+   超过 100 钳到 100，非档位旧手动值原样保留到下次保存（滚轮吸附到
+   最近档），今日计数与全部进度不动，覆盖安装保数据、不用重新导入。
    计数口径（与空间的区别，见 README）：每词每天只计一次、每轮每词只进一阶，
    35 个新词指 35 个不同的词，艾宾浩斯每天最多进一阶。 */
 (function () {
@@ -83,7 +93,7 @@
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var UNFAMILIAR_CLEAR = 2; // 生疏移出：复习语境连续答对 2 次
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.18';
+  var APP_VERSION = '1.19';
   var DICT_WORD_COUNT = 36556; // 英汉词典（data/dict.js，ECDICT 裁剪）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -141,6 +151,67 @@
       days: {}
     };
   }
+  /* ---------- 每日目标（v1.19）：新词滚轮档位 + 复习随新词自动 ----------
+     新词 5/10/15…100，每 5 个一档；复习 = 新词 × 3（参考扇贝单词：
+     只设定每日新词，复习量由记忆曲线自动生成、约为新词 2–3 倍，
+     默认推荐 50 新词 + 150 复习即 1:3；原默认 35+105 正好对齐）。
+     state.targets.review 仍存算好的值，今日页/会话上限等旧读取处不变。 */
+  var TARGET_MIN = 5;
+  var TARGET_MAX = 100;
+  var TARGET_STEP = 5;
+  var REVIEW_RATIO = 3;
+  function snapNewWords(n) {
+    n = Math.round(parseFloat(n));
+    if (!isFinite(n)) return 35;
+    n = Math.round(n / TARGET_STEP) * TARGET_STEP;
+    return Math.max(TARGET_MIN, Math.min(TARGET_MAX, n));
+  }
+  function reviewForNew(n) { return snapNewWords(n) * REVIEW_RATIO; }
+  /* 旧设置迁移（覆盖安装保数据）：只对齐目标数字，绝不动进度/今日计数。
+     - 新词缺失/非法 → 回默认 35+105；
+     - 新词超过滚轮上限 100 → 钳到 100，复习随之 300；
+     - 新词是滚轮档位值（5 的倍数且 ≥5）→ 复习按 ×3 自动对齐
+       （35 → 105，与迁移前一致，今日目标不改乱）；
+     - 非档位旧手动值（如 33）原样保留，等用户在滚轮里保存时吸附到最近档。 */
+  function normalizeTargets() {
+    var tg = state.targets || {};
+    var n = tg.newWords;
+    if (typeof n !== 'number' || !isFinite(n)) {
+      state.targets = { newWords: 35, review: 105 };
+      return;
+    }
+    if (n > TARGET_MAX) {
+      tg.newWords = TARGET_MAX;
+      tg.review = TARGET_MAX * REVIEW_RATIO;
+    } else if (n >= TARGET_MIN && n % TARGET_STEP === 0) {
+      tg.review = n * REVIEW_RATIO;
+    } else if (typeof tg.review !== 'number' || !isFinite(tg.review) || tg.review < 0) {
+      tg.review = Math.max(0, Math.round(n * REVIEW_RATIO));
+    }
+    state.targets = tg;
+  }
+  /* 按每天 n 个新词，选中词库还要多少天背完（剩余未学 ÷ n，向上取整） */
+  function planForNew(n) {
+    var counts = bankCounts();
+    var remaining = Math.max(0, counts.total - counts.learned);
+    var per = Math.max(1, Math.round(parseFloat(n)) || 35);
+    var days = remaining > 0 ? Math.ceil(remaining / per) : 0;
+    return {
+      bankShort: currentBank().short,
+      remaining: remaining,
+      days: days,
+      finish: days > 0 ? addDays(todayStr(), days) : todayStr()
+    };
+  }
+  function planText(n, remaining) {
+    var bankShort = currentBank().short;
+    if (remaining <= 0) return '「' + bankShort + '」已全部学完，继续复习巩固吧。';
+    var per = Math.max(1, Math.round(parseFloat(n)) || 35);
+    var days = Math.ceil(remaining / per);
+    var p = addDays(todayStr(), days).split('-');
+    return bankShort + '还剩 ' + remaining + ' 词未学 · 按每天 ' + per + ' 个新词，约 ' +
+      days + ' 天背完，预计 ' + (+p[0]) + ' 年 ' + (+p[1]) + ' 月 ' + (+p[2]) + ' 日完成';
+  }
   var state = defaultState();
   try {
     var raw = lsGet();
@@ -158,6 +229,7 @@
       }
     }
   } catch (e) { state = defaultState(); }
+  normalizeTargets();
   migrateProgress();
   function save() {
     Object.keys(state.days || {}).forEach(function (date) {
@@ -1401,12 +1473,15 @@
       if (el._softToken === token) el.classList.remove('card-soft-in');
     }, 450);
   }
-  /* ---------- 设置：主题颜色（五套）+ 按键震动开关 ----------
+  /* ---------- 设置：主题颜色（五套）+ 按键震动开关 + 跳过开屏开关 ----------
      只存 localStorage 独立键，不进学习状态：主题 cet-palette（默认流光溢彩），
-     震动 cet-haptics（'on'/'off'，默认开、仅 'off' 为关）。
-     首帧由 index.html 内联脚本打 data-palette 防闪回默认；这里启动时再同步一次。 */
+     震动 cet-haptics（'on'/'off'，默认开、仅 'off' 为关），
+     跳过开屏 cet-skip-splash（'on'/'off'，默认关、仅 'on' 为跳过）。
+     首帧由 index.html 内联脚本打 data-palette 防闪回默认、跳过开屏时先藏
+     开屏防闪；这里启动时再同步一次。 */
   var PALETTE_KEY = 'cet-palette';
   var HAPTICS_KEY = 'cet-haptics';
+  var SKIP_SPLASH_KEY = 'cet-skip-splash';
   var PALETTES = [
     { id: 'liuguang', name: '流光溢彩', desc: '红金紫蓝液体流光', stops: ['#ff4054', '#ff7a3d', '#ffb020', '#d94fd0', '#7b5cff', '#00bfff', '#6495ed'] },
     { id: 'qingzhu', name: '青竹金雷', desc: '翠竹绿配金色雷光', stops: ['#0a7a52', '#17b26a', '#7ac74f', '#d9b23a', '#c9971c', '#0e9f8a', '#2fbf71'] },
@@ -1426,8 +1501,12 @@
   function readStoredHaptics() {
     try { return window.localStorage.getItem(HAPTICS_KEY) !== 'off'; } catch (e) { return true; }
   }
+  function readStoredSkipSplash() {
+    try { return window.localStorage.getItem(SKIP_SPLASH_KEY) === 'on'; } catch (e) { return false; }
+  }
   var currentPalette = readStoredPalette();
   var hapticsOn = readStoredHaptics();
+  var skipSplashOn = readStoredSkipSplash();
   function applyPalette() {
     document.documentElement.setAttribute('data-palette', currentPalette);
   }
@@ -1442,6 +1521,10 @@
     try { window.localStorage.setItem(HAPTICS_KEY, hapticsOn ? 'on' : 'off'); } catch (e) {}
     // 由关转开时立即震一记作确认（按下那一下震动还关着，委托监听不会震）
     if (hapticsOn) buzz();
+  }
+  function toggleSkipSplash() {
+    skipSplashOn = !skipSplashOn;
+    try { window.localStorage.setItem(SKIP_SPLASH_KEY, skipSplashOn ? 'on' : 'off'); } catch (e) {}
   }
   /* 按下任何按钮一记轻震；设置里关掉按键震动后所有按钮都不震。
      真机优先走 @capacitor/haptics 原生插件（轻冲击）——安卓 WebView 里
@@ -1476,7 +1559,8 @@
     calendar: '<rect x="3.5" y="5" width="17" height="16" rx="2.6"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
     alert: '<path d="M12 4L2.8 20h18.4Z"/><path d="M12 10v4.4"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor"/>',
     search: '<circle cx="11" cy="11" r="6.6"/><path d="M16 16l4.6 4.6"/>',
-    flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>'
+    flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+    skip: '<path d="M5.5 5.2v13.6L14 12Z"/><path d="M17.5 5.2v13.6"/>'
   };
   function tileHtml(glyph, color) {
     return '<span class="tile tile-' + color + '" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
@@ -1852,6 +1936,97 @@
 
   /* ---------- 「我的」页：学习总览 + 每日目标设置 + 设置入口 ---------- */
   var editingTargets = false;
+  var editingWheelValue = 35;
+  /* 每日新词滚轮（v1.19）：5/10/15…100 每 5 个一档，上下滚动吸附停靠，
+     过档轻震动（受按键震动开关门控）；复习数与背完计划随滚动实时更新。
+     档高 40px 与 style.css 的 .wheel-item 一致，改一处须同步另一处。 */
+  var WHEEL_ITEM_H = 40;
+  function bindTargetWheel(remainingWords) {
+    var wheel = document.getElementById('wheel-new');
+    if (!wheel) return;
+    editingWheelValue = snapNewWords(state.targets.newWords);
+    var reviewEl = document.getElementById('targets-review-auto');
+    var planEl = document.getElementById('targets-plan');
+    var items = $all('.wheel-item', wheel);
+    function indexOfValue(v) { return Math.round((v - TARGET_MIN) / TARGET_STEP); }
+    function valueOfIndex(i) {
+      var maxIdx = Math.round((TARGET_MAX - TARGET_MIN) / TARGET_STEP);
+      i = Math.max(0, Math.min(maxIdx, i));
+      return TARGET_MIN + i * TARGET_STEP;
+    }
+    function paint() {
+      items.forEach(function (it) {
+        var sel = +it.getAttribute('data-value') === editingWheelValue;
+        it.classList.toggle('selected', sel);
+        it.setAttribute('aria-selected', sel ? 'true' : 'false');
+      });
+      if (reviewEl) {
+        reviewEl.innerHTML = '每天复习 <b>' + reviewForNew(editingWheelValue) +
+          '</b> 个 · 随新词自动（新词 × 3）';
+      }
+      if (planEl) planEl.textContent = planText(editingWheelValue, remainingWords);
+    }
+    function setValue(v, fromScroll) {
+      v = snapNewWords(v);
+      if (v === editingWheelValue) { paint(); return; }
+      editingWheelValue = v;
+      paint();
+      if (fromScroll) buzz(); // 过档轻震动
+    }
+    function scrollToValue(v, smooth) {
+      var top = indexOfValue(snapNewWords(v)) * WHEEL_ITEM_H;
+      var reduced = false;
+      try { reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+      if (smooth && !reduced && wheel.scrollTo) {
+        try { wheel.scrollTo({ top: top, behavior: 'smooth' }); return; } catch (e) {}
+      }
+      wheel.scrollTop = top;
+    }
+    // 初始定位：当前值居中（旧手动非档位值吸附到最近档显示，保存才写入）。
+    // 下一帧再校一次防布局未完成时被钳到 0；用户已开始滚动则不打断。
+    wheel.scrollTop = indexOfValue(editingWheelValue) * WHEEL_ITEM_H;
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () {
+        if (wheel.scrollTop === 0 && editingWheelValue !== TARGET_MIN) {
+          wheel.scrollTop = indexOfValue(editingWheelValue) * WHEEL_ITEM_H;
+        }
+      });
+    }
+    paint();
+    var rafPending = false;
+    var snapTimer = null;
+    wheel.addEventListener('scroll', function () {
+      if (!rafPending) {
+        rafPending = true;
+        var tickFn = window.requestAnimationFrame || function (fn) { setTimeout(fn, 16); };
+        tickFn(function () {
+          rafPending = false;
+          setValue(valueOfIndex(Math.round(wheel.scrollTop / WHEEL_ITEM_H)), true);
+        });
+      }
+      // 停稳后吸附校正（原生 scroll-snap 之外再兜一层，偏移不到 1px 不动）
+      if (snapTimer) clearTimeout(snapTimer);
+      snapTimer = setTimeout(function () {
+        var top = indexOfValue(editingWheelValue) * WHEEL_ITEM_H;
+        if (Math.abs(wheel.scrollTop - top) > 1) scrollToValue(editingWheelValue, true);
+      }, 140);
+    }, { passive: true });
+    items.forEach(function (it) {
+      it.addEventListener('click', function () {
+        var v = +it.getAttribute('data-value');
+        setValue(v, false);
+        scrollToValue(v, true);
+      });
+    });
+    wheel.addEventListener('keydown', function (ev) {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        var v = editingWheelValue + (ev.key === 'ArrowDown' ? TARGET_STEP : -TARGET_STEP);
+        setValue(v, true);
+        scrollToValue(editingWheelValue, true);
+      }
+    });
+  }
   function renderMe() {
     screen = 'me';
     var t = todayStr();
@@ -1864,19 +2039,31 @@
       ? '<div class="num">' + rec.quizCorrect + ' / ' + rec.quizTotal + '</div><div class="label">今日刷题</div><div class="cell-note">答对 / 总题数</div>'
       : '<div class="num">还没刷</div><div class="label">今日刷题</div><div class="cell-note">去刷题页练一组</div>';
     var targetsHtml;
+    var remainingWords = Math.max(0, total - lc);
     if (editingTargets) {
+      var wheelValue = snapNewWords(state.targets.newWords);
+      var wheelItems = '';
+      for (var wv = TARGET_MIN; wv <= TARGET_MAX; wv += TARGET_STEP) {
+        wheelItems += '<div class="wheel-item' + (wv === wheelValue ? ' selected' : '') +
+          '" role="option" aria-selected="' + (wv === wheelValue ? 'true' : 'false') +
+          '" data-value="' + wv + '">' + wv + '</div>';
+      }
       targetsHtml =
-        '<label class="field" for="in-new">每天新词（个）</label>' +
-        '<input type="number" id="in-new" min="1" max="200" value="' + state.targets.newWords + '">' +
-        '<label class="field" for="in-review">每天复习（个）</label>' +
-        '<input type="number" id="in-review" min="0" max="500" value="' + state.targets.review + '">' +
+        '<label class="field">每天新词（个）· 上下滚动选择</label>' +
+        '<div class="wheel-wrap"><div class="wheel-band" aria-hidden="true"></div>' +
+        '<div class="wheel" id="wheel-new" tabindex="0" role="listbox" aria-label="每天新词数量">' +
+        '<div class="wheel-list">' + wheelItems + '</div></div></div>' +
+        '<div class="targets-auto" id="targets-review-auto">每天复习 <b>' + reviewForNew(wheelValue) +
+        '</b> 个 · 随新词自动（新词 × 3）</div>' +
+        '<p class="plan-line" id="targets-plan">' + planText(wheelValue, remainingWords) + '</p>' +
         '<div class="btn-row"><button class="btn" id="btn-save-targets">保存目标</button>' +
         '<button class="btn secondary" id="btn-cancel-targets">取消</button></div>';
     } else {
       targetsHtml =
         '<div class="targets-line"><span>每天新学 ' + state.targets.newWords + ' 个 · 复习 ' + state.targets.review + ' 个</span>' +
         '<button class="text-btn" id="btn-edit-targets" type="button">调整</button></div>' +
-        '<p class="muted">目标只影响今日新词与复习的取词数量，已学进度不受影响。</p>';
+        '<p class="plan-line">' + planText(state.targets.newWords, remainingWords) + '</p>' +
+        '<p class="muted">复习数量随新词自动（新词 × 3）；目标只影响今日新词与复习的取词数量，已学进度不受影响。</p>';
     }
     var paletteName = (PALETTES.filter(function (p) { return p.id === currentPalette; })[0] || PALETTES[0]).name;
     var settingsEntryHtml =
@@ -1911,14 +2098,13 @@
     if (cb) cb.addEventListener('click', function () { editingTargets = false; renderMe(); });
     var sb = document.getElementById('btn-save-targets');
     if (sb) sb.addEventListener('click', function () {
-      var n = Math.round(parseFloat(document.getElementById('in-new').value));
-      var r = Math.round(parseFloat(document.getElementById('in-review').value));
-      if (n >= 1 && n <= 200) state.targets.newWords = n;
-      if (r >= 0 && r <= 500) state.targets.review = r;
+      state.targets.newWords = editingWheelValue;
+      state.targets.review = reviewForNew(editingWheelValue);
       save();
       editingTargets = false;
       renderMe();
     });
+    if (editingTargets) bindTargetWheel(remainingWords);
     document.getElementById('btn-flame-entry').addEventListener('click', function () {
       renderFlameLevels();
     });
@@ -1989,6 +2175,10 @@
       '<div><div class="setting-title">按键震动</div>' +
       '<div class="setting-desc">每次点击按钮时轻微震动一下</div></div></div>' +
       '<button class="switch' + (hapticsOn ? ' on' : '') + '" id="switch-haptics" type="button" role="switch" aria-checked="' + (hapticsOn ? 'true' : 'false') + '" aria-label="按键震动"><span class="switch-knob"></span></button></div>' +
+      '<div class="setting-row" style="margin-top:16px"><div class="setting-row-main">' + tileHtml('skip', 'orange') +
+      '<div><div class="setting-title">跳过开屏动画</div>' +
+      '<div class="setting-desc">开启后打开软件不再显示开屏动画</div></div></div>' +
+      '<button class="switch' + (skipSplashOn ? ' on' : '') + '" id="switch-skip-splash" type="button" role="switch" aria-checked="' + (skipSplashOn ? 'true' : 'false') + '" aria-label="跳过开屏动画"><span class="switch-knob"></span></button></div>' +
       '<div class="setting-row-main" style="margin-top:16px">' + tileHtml('palette', 'pink') +
       '<div><div class="setting-title">主题颜色</div>' +
       '<div class="setting-desc">换一套配色，主按钮的液体流光也会跟着换</div></div></div>' +
@@ -2003,6 +2193,8 @@
     document.getElementById('btn-settings-back').addEventListener('click', function () { showView('me'); });
     var sw = document.getElementById('switch-haptics');
     if (sw) sw.addEventListener('click', function () { toggleHaptics(); renderSettings(); });
+    var swSkip = document.getElementById('switch-skip-splash');
+    if (swSkip) swSkip.addEventListener('click', function () { toggleSkipSplash(); renderSettings(); });
     $all('.theme-card').forEach(function (card) {
       card.addEventListener('click', function () {
         selectPalette(card.getAttribute('data-palette-id'));
@@ -3422,6 +3614,11 @@
   function initSplash() {
     var el = document.getElementById('splash');
     if (!el) return;
+    // 设置里开启「跳过开屏动画」后直接进今日页（index.html 首帧已先藏起防闪）
+    if (skipSplashOn) {
+      if (el.parentNode) el.parentNode.removeChild(el);
+      return;
+    }
     el.addEventListener('click', dismissSplash);
     el.addEventListener('touchstart', dismissSplash, { passive: true });
     var reduced = false;
@@ -3503,6 +3700,12 @@
       palettes: PALETTES,
       hapticsOn: function () { return hapticsOn; },
       toggleHaptics: toggleHaptics,
+      skipSplashOn: function () { return skipSplashOn; },
+      toggleSkipSplash: toggleSkipSplash,
+      snapNewWords: snapNewWords,
+      reviewForNew: reviewForNew,
+      planForNew: planForNew,
+      getWheelValue: function () { return editingWheelValue; },
       answerLearn: answerLearn,
       nextLearnCard: nextLearnCard,
       recordTap: recordTap,
