@@ -861,10 +861,13 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
 }
 .phrase-row:last-child { border-bottom: 0; }
 .phrase-row .ph-tr { color: var(--dim); text-align: right; flex: none; max-width: 55%; }
-/* 详情页「下一个」贴底按钮：左右各留 16px，宽度由 left/right 决定（width:auto），
-   max-width 再封一道 calc(100vw - 32px)，任何情况下不横向溢出屏幕。
-   注意不能叠加 .btn.block（width:100% 会盖掉 width:auto 导致按钮右端出屏）。 */
-.btn.detail-next {
+/* 详情页底部行（v1.21）：左下小一号「✕ 不认识」+ 右下主按钮「下一个」同一行，
+   整行 fixed 贴底、左右各留 16px、安全区避让，宽度由 left/right 决定
+   （width:auto），max-width 再封一道 calc(100vw - 32px)，任何情况下
+   不横向溢出屏幕（与原 .btn.detail-next 防溢出写法等价）。
+   注意行内按钮不能叠加 .btn.block（width:100% 会盖掉 flex 宽度导致出屏）。
+   内容底部内边距由 body.in-learn .app 的 104px 保障，不被底部行压住。 */
+.detail-actions {
   position: fixed;
   left: 16px;
   right: 16px;
@@ -873,6 +876,18 @@ label.field { display: block; font-size: 13px; color: var(--dim); margin: 10px 0
   width: auto;
   max-width: min(640px, calc(100vw - 32px));
   margin: 0 auto;
+  box-sizing: border-box;
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+.detail-actions .btn.detail-next {
+  position: static;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  max-width: none;
+  margin: 0;
   box-sizing: border-box;
   text-align: center;
 }
@@ -1630,7 +1645,8 @@ html.skip-splash .splash { display: none; }
   .seg-thumb { transition: none; }
 }
 
-/* v1.20 扇贝式背词：右上角小「不认识」补救按钮（小胶囊，不抢主按钮） */
+/* 小「不认识」补救按钮（小胶囊，不抢主按钮）：提示阶梯页在卡片右上角；
+   v1.21 起自评页不再放此按钮，详情页改到底部行左下（.unknown-toggle-bottom） */
 .flashcard, .learn-detail-wrap { position: relative; }
 .unknown-toggle {
   position: absolute;
@@ -1654,7 +1670,17 @@ html.skip-splash .splash { display: none; }
   background: var(--vermillion);
   border-color: var(--vermillion);
 }
-.learn-detail-wrap .unknown-toggle { top: 14px; right: 14px; }
+/* 详情页底部行内小「✕ 不认识」：行内小按钮（非绝对定位），小一号、
+   按内容宽度收缩，选中生疏红语义与右上角版一致（.selected） */
+.unknown-toggle-bottom {
+  position: static;
+  flex: 0 0 auto;
+  align-self: stretch;
+  padding: 8px 16px;
+  font-size: 14px;
+}
+/* 今日短文生成中提示（克制小字，上一篇内容保留在其上方） */
+.article-generating { margin: 8px 0 0; }
 /* 太简单小按钮（自评页下方，克制不抢主按钮） */
 .easy-row { text-align: center; margin-top: 10px; }
 .easy-btn {
