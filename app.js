@@ -96,7 +96,11 @@
    短文（最多约 10 分钟，切走页面或进后台停轮询），拉到即缓存并
    刷新今日页；等待中保留上一篇并显示克制生成提示，没背完保持
    显示上一篇并标注日期，每天 22:00 左右定时发布作兜底。源码中
-   中转令牌只写占位符，正式安装包打包时注入。 */
+   中转令牌只写占位符，正式安装包打包时注入。
+   v1.22：今日短文实时中转由 Cloudflare Worker 换成免登录的 ntfy
+   随机频道（原路线因令牌/登录问题废弃）：背完后把 {日期, 当天新词}
+   POST 到 ntfy 频道，本机脚本探到有效上报后触发生成发布，APK 轮询
+   拉取行为不变；频道名源码只写占位符、打包时注入。 */
 (function () {
   'use strict';
 
@@ -126,7 +130,7 @@
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.21';
+  var APP_VERSION = '1.22';
   var DICT_WORD_COUNT = 36556; // 英汉词典（data/dict.js，ECDICT 裁剪）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -806,20 +810,20 @@
       openReq.onerror = function () { resolve([]); };
     });
   }
-  /* 今日短文实时上报与拉取（v1.21）：背完今日单词后把当天新词上报到
+  /* 今日短文实时上报与拉取（v1.21 起，v1.22 中转换 ntfy）：背完今日单词后把当天新词上报到
      中转服务触发生成，随后轮询拉取今日短文；每天只上报一次（成功才写
      localStorage 标记），失败完全静默（中转未上线/离线都不报错不弹窗），
      下次打开今日页或背完时可重试（两次自动尝试至少间隔约 1 分钟，
-     避免高频重试；中转返回 409 表示同日已上报过，按成功处理写标记、
-     不再重试）。上报词表先过滤掉不符合单 token 规格的词条（如
+     避免高频重试）。上报词表先过滤掉不符合单 token 规格的词条（如
      according to、baby boom、ought to、résumé 这类短语/带音标词，
      中转校验每词须匹配 /^[a-z][a-z'-]*$/），其余词照常上报，
      过滤后为空则不上报。没背完不触发，今日页保持显示上一篇并标注日期；
      每天 22:00 左右的定时发布与原有拉取行为保留作兜底。
-     令牌：源码里只写占位符（仓库与 Pages 公开），正式安装包打包时
-     把占位符替换为真令牌；占位符状态下上报会被中转拒绝并静默降级。 */
-  var ARTICLE_RELAY_URL = 'https://cet-article-relay.clayyorehush.workers.dev/report';
-  var ARTICLE_RELAY_TOKEN = '__RELAY_TOKEN__';
+     频道名：源码里只写占位符（仓库与 Pages 公开），正式安装包打包时
+     把占位符替换为随机频道名；占位符状态下上报发往不存在的频道、
+     静默降级靠定时兜底。接收侧强校验（日期窗口/词数/词库内真词/
+     每天只处理第一份），频道名被提取也刷不动生成额度。 */
+  var ARTICLE_RELAY_URL = 'https://ntfy.envs.net/__NTFY_TOPIC__';
   var ARTICLE_POLL_INTERVAL_MS = 30000; // 轮询间隔约 30 秒
   var ARTICLE_POLL_MAX_MS = 10 * 60 * 1000; // 最多轮询约 10 分钟
   var ARTICLE_REPORT_RETRY_MS = 60000; // 自动重试最小间隔，防高频打扰
@@ -946,10 +950,9 @@
     return fetchWithTimeout(ARTICLE_RELAY_URL, 10000, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date: t, words: words.slice(0, 60), token: ARTICLE_RELAY_TOKEN })
+      body: JSON.stringify({ date: t, words: words.slice(0, 60) })
     }).then(function (res) {
-      // 200 成功；409 同日已上报过，同样按成功处理（写标记、不重试）
-      if (!res || (!res.ok && res.status !== 409)) throw new Error('relay http ' + (res && res.status));
+      if (!res || !res.ok) throw new Error('relay http ' + (res && res.status));
       markArticleReported(t); // 成功才写标记，每天只上报一次
       articleReportInFlight = false;
       startArticlePolling();
@@ -2340,7 +2343,7 @@
       '<p class="legal-text">除此之外，本应用不申请通讯录、位置、相机、麦克风、相册、文件等任何其他权限。</p></div>' },
     { id: 'privacy', tile: 'lock', color: 'purple', title: '隐私政策', body: '<div class="card legal-card">' +
       '<p class="legal-text">本应用不注册账号，不收集姓名、手机号等个人身份信息，不接入广告、统计分析或第三方追踪服务。</p>' +
-      '<p class="legal-text">学习进度、打卡记录与各项设置保存在本机（浏览器 / 应用本地存储）中；卸载应用或清除应用数据即可删除。唯一例外：每天背完今日单词后，应用会把当天新学的单词列表（仅单词与日期）上报到短文生成中转服务，用于生成当天的今日短文，每天只上报一次。</p>' +
+      '<p class="legal-text">学习进度、打卡记录与各项设置保存在本机（浏览器 / 应用本地存储）中；卸载应用或清除应用数据即可删除。唯一例外：每天背完今日单词后，应用会把当天新学的单词列表（仅单词与日期）上报到短文生成中转频道（ntfy），用于生成当天的今日短文，每天只上报一次。</p>' +
       '<p class="legal-text">联网功能仅用于：从 GitHub 检查词库更新；上报当天新词并从 GitHub Pages 拉取每日短文与单词扩展数据；向有道词典请求单词发音与词典扩展内容；向 Datamuse（WordNet 词关联数据）请求单词反义词。这些请求只包含所查询的单词本身，不包含个人身份信息。网络服务提供方可能按其自身政策记录常规访问日志。</p></div>' },
     { id: 'agreement', tile: 'doc', color: 'orange', title: '用户协议', body: '<div class="card legal-card">' +
       '<p class="legal-text">本应用供个人学习使用。词库、释义、例句与发音来自下述开源来源与在线词典服务，仅供学习参考，可能存在错漏，不保证与考试内容完全一致，也不保证考试结果。</p>' +
