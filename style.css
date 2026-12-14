@@ -1645,8 +1645,8 @@ html.skip-splash .splash { display: none; }
   .seg-thumb { transition: none; }
 }
 
-/* 小「不认识」补救按钮（小胶囊，不抢主按钮）：提示阶梯页在卡片右上角；
-   v1.21 起自评页不再放此按钮，详情页改到底部行左下（.unknown-toggle-bottom） */
+/* 小「不认识」补救按钮：v1.23 起全 app 只保留详情页底部行左下
+   （.unknown-toggle-bottom）与自评页底部「✕ 不认识」两处 */
 .flashcard, .learn-detail-wrap { position: relative; }
 .unknown-toggle {
   position: absolute;
@@ -1694,8 +1694,9 @@ html.skip-splash .splash { display: none; }
   border-radius: 999px;
 }
 .easy-btn:active { transform: scale(0.96); color: var(--ok); }
-/* 提示阶梯 */
-.hint-card { cursor: default; }
+/* 主动点卡片出提示（v1.23）：例句挖空 → 联想提示，逐级追加在卡片内 */
+#card { cursor: pointer; }
+.hint-step { margin-top: 16px; }
 .hint-body { margin-top: 20px; text-align: left; }
 .hint-step-label {
   display: inline-block;
@@ -1709,9 +1710,23 @@ html.skip-splash .splash { display: none; }
 }
 .hint-example { font-size: 17px; line-height: 1.6; }
 .hint-assoc .assoc-box { font-size: 15px; line-height: 1.6; }
-/* 每轮小结：曾不认识的词红标 */
+/* 组间小结（v1.23 全屏）：曾不认识且还会再现的词红标；
+   「下一组」固定屏幕底部，内容可滚动、底部留白不遮挡最后一行 */
 .summary-row.summary-unknown .w { color: var(--vermillion); }
 .summary-row { cursor: default; }
+.summary-screen { padding-bottom: 24px; }
+.summary-actions {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  z-index: 20;
+  width: auto;
+  max-width: min(640px, calc(100vw - 32px));
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+.summary-actions .btn { margin: 0; }
 /* 考频与级别徽标（小而克制） */
 .exam-badge-row { text-align: center; margin-top: 8px; }
 .exam-badge {

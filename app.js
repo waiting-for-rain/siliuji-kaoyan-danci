@@ -100,7 +100,17 @@
    v1.22：今日短文实时中转由 Cloudflare Worker 换成免登录的 ntfy
    随机频道（原路线因令牌/登录问题废弃）：背完后把 {日期, 当天新词}
    POST 到 ntfy 频道，本机脚本探到有效上报后触发生成发布，APK 轮询
-   拉取行为不变；频道名源码只写占位符、打包时注入。 */
+   拉取行为不变；频道名源码只写占位符、打包时注入。
+   v1.23：用户实测五处修正——释义按扇贝给法重做（data/core-meanings.js
+   离线核心释义：按词性分行、每行高频常用义，多源合并按精选库权重与
+   跨来源共识排序、过滤旧义/网络义/人名/专业义，约 200 个高频多义词
+   人工校对；查词仍全义项）；「不认识」只保留自评页底部与详情页
+   「下一个」旁小按钮，提示阶梯等其他位置去掉；组间小结全屏、
+   「下一组」贴底固定；提示模式改主动点卡片出提示（例句挖空→联想），
+   用过提示后点「认识」进详情并标注「不认识 / 用过提示」、按不认识
+   处理；出现逻辑严格按扇贝——不认识/用过提示的词在后续两组各再现
+   一次跨组巩固（不再本组尾部无限重复），最后一组有不认识词自动加
+   巩固组，太简单补抽词进下一组。进度存储零改动。 */
 (function () {
   'use strict';
 
@@ -130,7 +140,7 @@
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.22';
+  var APP_VERSION = '1.23';
   var DICT_WORD_COUNT = 36556; // 英汉词典（data/dict.js，ECDICT 裁剪）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -1960,7 +1970,7 @@
     if (detailStack.length) { closeWordDetail(); return; }
     if (articleWordOpen) { closeArticleWord(); return; }
     if (exitDialogKind) { closeExitDialog(); return; }
-    if (screen === 'learn' || screen === 'learn-detail' || screen === 'learn-hint' || screen === 'learn-summary') { openExitDialog('learn'); return; }
+    if (screen === 'learn' || screen === 'learn-detail' || screen === 'learn-summary') { openExitDialog('learn'); return; }
     if (screen === 'quiz') { openExitDialog('quiz'); return; }
     if (screen === 'settings-legal') { renderSettings(); return; }
     if (screen === 'settings') { showView('me'); return; }
@@ -2430,9 +2440,9 @@
      − 今日已学新词；复习上限为新词 ×3，见设置目标）。
      分轮学习：每轮 7 词自评「认识/不认识」，另有小「太简单」。
      - 认识 → 六模块详情确认 → 本轮过关、今天不再出现；
-     - 不认识 → 提示阶梯（例句提示 → 联想提示 → 详情，无例句/无联想
-       自动跳步）→ 回本轮尾部再现，直到认识过关；
-     - 太简单 → 标记已掌握（stage 6），不计今日新词配额、自动补抽新词。
+     - 不认识/用过提示 → 进详情，后续两组各再现一次跨组巩固
+       （v1.23，不再本组尾部无限重复），仍不认识继续安排再现；
+     - 太简单 → 标记已掌握（stage 6），不计今日新词配额、补抽词进下一组。
      每轮背完出小结（曾不认识的词红标）；今日全部完成时火苗弹窗优先、
      不重复弹小结。复习调度 1/2/4/7/15/30 天记忆曲线（INTERVALS 同表，
      旧阶段直接映射、到期日不提前不推后）：到期认识过关进一级，
@@ -2443,13 +2453,14 @@
      计数口径：每词每天只计一次（lastDone 守卫），35 个新词指 35 个
      不同的词（太简单不占配额、补抽的新词才计）。 */
   var ROUND_SIZE = 7;
-  var session = null; // { title, list, queue, round, roundQueue, roundNo, map, current, currentItem, phase, presentationVerdict, detailOrigin, hintSteps, hintIdx, knownMarks, unknownMarks, easyMarks, total }
+  var session = null; // { title, list, queue, round, roundQueue, roundNo, map, current, currentItem, phase, presentationVerdict, detailOrigin, hintLevel, hintToken, knownMarks, unknownMarks, easyMarks, total }
 
   function sessionState(word) {
     if (!session.map[word]) {
       session.map[word] = {
         kind: 'new', shown: 0, passed: false, done: false,
-        everUnknown: false, judgment: null, snapshot: null, replacement: null
+        everUnknown: false, judgment: null, snapshot: null, replacement: null,
+        repeatRounds: [], hintUsed: false
       };
     }
     return session.map[word];
@@ -2465,7 +2476,7 @@
       round: [], roundQueue: [], roundNo: 0, map: {},
       current: null, currentItem: null, phase: 'self',
       presentationVerdict: null, detailOrigin: null,
-      hintSteps: [], hintIdx: 0, hintToken: 0,
+      hintLevel: 0, hintToken: 0,
       knownMarks: 0, unknownMarks: 0, easyMarks: 0, total: items.length
     };
     items.forEach(function (it) { sessionState(it.w.word).kind = it.kind; });
@@ -2530,7 +2541,8 @@
       newDone: rec.newDone, reviewDone: rec.reviewDone,
       knownMarks: session.knownMarks, unknownMarks: session.unknownMarks,
       easyMarks: session.easyMarks,
-      everUnknown: sessionState(item.w.word).everUnknown
+      everUnknown: sessionState(item.w.word).everUnknown,
+      repeatRounds: sessionState(item.w.word).repeatRounds.slice()
     };
   }
   function restoreSnapshot(item) {
@@ -2550,6 +2562,7 @@
     session.unknownMarks = snap.unknownMarks;
     session.easyMarks = snap.easyMarks;
     s.everUnknown = snap.everUnknown;
+    s.repeatRounds = (snap.repeatRounds || []).slice();
     if (s.replacement) {
       var rw = s.replacement;
       session.queue = session.queue.filter(function (it) { return it.w.word !== rw; });
@@ -2575,7 +2588,7 @@
     var w = sample(pool, 1)[0];
     var it = { w: w, kind: 'new' };
     session.list.push(it);
-    session.roundQueue.push(it); // 补抽进本轮尾部，不等下一轮
+    session.queue.push(it); // 太简单补抽词进下一组，不塞当前组尾部
     session.total = session.list.length;
     sessionState(w.word).kind = 'new';
     sessionState(item.w.word).replacement = w.word;
@@ -2637,13 +2650,65 @@
     return true;
   }
 
-  /* ---------- 轮次推进 ---------- */
+  /* ---------- 轮次推进（v1.23 严格按扇贝出现逻辑） ----------
+     每组 7 个、组末小结；认识的词当天不再出现；不认识/用过提示的词
+     在后续两组各再现一次跨组巩固（不再本组尾部无限重复），再现时仍
+     不认识/用提示则继续安排后续再现；最后一组有不认识词自动增加
+     巩固组；太简单补抽词进下一组。 */
+  function pendingRepeatRounds(word) {
+    var st = sessionState(word);
+    return st.repeatRounds.filter(function (r) { return r > session.roundNo; });
+  }
+  function hasPendingRepeat(word) { return pendingRepeatRounds(word).length > 0; }
+  function scheduleRepeats(item) {
+    var st = sessionState(item.w.word);
+    [session.roundNo + 1, session.roundNo + 2].forEach(function (r) {
+      if (st.repeatRounds.indexOf(r) === -1) st.repeatRounds.push(r);
+    });
+    st.repeatRounds.sort(function (a, b) { return a - b; });
+    st.passed = false;
+    st.done = false;
+  }
+  function dueRepeatItems(roundNo) {
+    return session.list.filter(function (it) {
+      return sessionState(it.w.word).repeatRounds.indexOf(roundNo) !== -1;
+    });
+  }
+  function hasFutureWork() {
+    if (session.queue.length) return true;
+    return session.list.some(function (it) { return hasPendingRepeat(it.w.word); });
+  }
   function startRound() {
     if (!session) return;
-    if (!session.queue.length) { renderLearnDone(); return; }
-    session.round = session.queue.splice(0, ROUND_SIZE);
+    var nextRoundNo = session.roundNo + 1;
+    var repeats = dueRepeatItems(nextRoundNo);
+    if (!session.queue.length && !repeats.length) {
+      // 队列已空且无到期再现：若还有更远的再现安排，跳到最近一轮巩固
+      var future = [];
+      session.list.forEach(function (it) {
+        pendingRepeatRounds(it.w.word).forEach(function (r) { future.push(r); });
+      });
+      if (!future.length) { renderLearnDone(); return; }
+      nextRoundNo = Math.min.apply(null, future);
+      repeats = dueRepeatItems(nextRoundNo);
+    }
+    session.roundNo = nextRoundNo;
+    session.round = repeats.slice(0, ROUND_SIZE);
+    var seen = {};
+    session.round.forEach(function (it) { seen[it.w.word] = 1; });
+    while (session.round.length < ROUND_SIZE && session.queue.length) {
+      var it = session.queue.shift();
+      if (seen[it.w.word]) continue;
+      seen[it.w.word] = 1;
+      session.round.push(it);
+    }
+    // 到期再现超过一组时溢出的顺延到下一组
+    repeats.slice(ROUND_SIZE).forEach(function (it) {
+      var st = sessionState(it.w.word);
+      st.repeatRounds = st.repeatRounds.filter(function (r) { return r !== session.roundNo; });
+      if (st.repeatRounds.indexOf(session.roundNo + 1) === -1) st.repeatRounds.push(session.roundNo + 1);
+    });
     session.roundQueue = session.round.slice();
-    session.roundNo += 1;
     presentNext();
   }
   function presentNext() {
@@ -2654,6 +2719,9 @@
     session.phase = 'self';
     session.presentationVerdict = null;
     session.detailOrigin = null;
+    session.hintLevel = 0;
+    session.hintToken += 1;
+    sessionState(item.w.word).hintUsed = false;
     sessionState(item.w.word).shown += 1;
     renderLearnCard();
   }
@@ -2663,32 +2731,25 @@
     session.presentationVerdict = null;
     session.detailOrigin = null;
     if (session.roundQueue.length) { presentNext(); return; }
-    if (session.queue.length) { renderRoundSummary(); return; }
+    if (hasFutureWork()) { renderRoundSummary(); return; }
     renderLearnDone();
   }
   function passCurrent() {
     var item = session.currentItem;
     if (!item) return;
     var s = sessionState(item.w.word);
-    s.passed = true;
-    s.done = true;
+    // 还有后续组再现安排的词尚未真正过关（跨组巩固完才算）
+    if (!hasPendingRepeat(item.w.word)) { s.passed = true; s.done = true; }
     s.snapshot = null; // 进入下一个词后上一词锁定，不再回滚
     advanceLearn();
   }
-  function requeueCurrent() {
-    var item = session.currentItem;
-    if (!item) return;
-    session.roundQueue.push(item); // 回本轮尾部再现
-    advanceLearn();
-  }
-  /* 详情页「下一个」/ 测试钩子：不认识回尾部再现，认识/太简单过关；
-     小结页则开始下一轮。 */
+  /* 详情页「下一个」/ 测试钩子：不认识已安排后续组再现，认识/太简单
+     过关；小结页则开始下一组。 */
   function nextLearnCard() {
     if (!session) return;
     if (session.phase === 'summary') { startRound(); return; }
     if (!session.currentItem) { advanceLearn(); return; }
-    if (session.presentationVerdict === 'unknown') requeueCurrent();
-    else passCurrent();
+    passCurrent();
   }
 
   /* 会话内已过关词数（去重后） */
@@ -2699,7 +2760,7 @@
   }
   /* 背词进度区：一条总进度条，条上方文字显示「需要新背诵的」与
      「需要复习的」进度（已过关/总数；生疏词计入需要复习的）。
-     卡片页、提示阶梯、详情页共用。 */
+     卡片页、详情页共用。 */
   function sessionProgressHtml() {
     var total = session.total || 0;
     var done = sessionDoneTotal();
@@ -2724,8 +2785,10 @@
       '<div class="bar-fill" style="transform:scaleX(' + (pct / 100) + ');background:var(--cornflower)"></div></div></div>';
   }
   function roundTitleLine() {
+    var repeatCount = 0;
+    session.list.forEach(function (it) { repeatCount += pendingRepeatRounds(it.w.word).length; });
     var remaining = session.queue.length + session.roundQueue.length +
-      (session.currentItem ? 1 : 0);
+      (session.currentItem ? 1 : 0) + repeatCount;
     var roundsLeft = Math.ceil(remaining / ROUND_SIZE);
     var totalRounds = session.roundNo + Math.max(0, roundsLeft - 1);
     var roundDone = session.round.filter(function (it) { return isWordDone(it.w.word); }).length;
@@ -2769,7 +2832,7 @@
     if (ex) ex.addEventListener('click', function () { openExitDialog('learn'); });
   }
   /* 小「不认识」补救按钮：未选中玻璃描边灰字，选中生疏红。
-     提示阶梯页在卡片右上角（v1.21 起自评页不再放此按钮，底部
+     v1.23 起全 app 只保留详情页底部这一处小按钮（自评页底部
      左「✕ 不认识」右「✓ 认识」已足够）；详情页在底部行左下
      （bottom=true，小一号行内按钮，与「下一个」同一行）。
      阶梯/详情里呈选中态，再点取消（详情里恢复原判定，
@@ -2803,7 +2866,21 @@
     bindOne('btn-audio-uk', 1);
   }
 
-  /* 自评页：先自评认识/不认识（另有小「太简单」），点卡片可翻看常考义项 */
+  /* 自评页（v1.23 提示模式）：先自评认识/不认识（另有小「太简单」）；
+     没想起来主动点卡片出提示——第一次例句挖空、再点联想提示；
+     用过任一提示后点「认识」进详情并标注「不认识 / 用过提示」，
+     按不认识处理；没用提示点「认识」照常认识过关。卡片不再点击
+     翻释义；音频/太简单/底部按钮不误触提示。 */
+  function hintStepsFor(item) {
+    var steps = [];
+    if (item.w.example) steps.push('example');
+    steps.push('assoc');
+    return steps;
+  }
+  function maskExampleWord(example, word) {
+    var re = new RegExp('\\b' + String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\w*', 'gi');
+    return String(example || '').replace(re, '＿＿＿＿');
+  }
   function renderLearnCard() {
     var item = session.currentItem;
     if (!item) { advanceLearn(); return; }
@@ -2821,13 +2898,8 @@
           '<div class="word ' + headwordSizeClass(w.word, 'lg') + '">' + esc(w.word) + '</div>' +
           '<div class="phonetic">' + esc(w.phonetic) + '</div>' +
           audioPillsHtml() +
-          '<div class="hint">先想一想，认识还是不认识 · 点卡片看释义</div>' +
-        '</div>' +
-        '<div class="back" style="display:none">' +
-          '<div class="meaning">' + esc(coreMeaningText(w)) +
-          '<span class="core-badge">常考义项</span></div>' +
-          (w.example ? '<div class="example">' + esc(w.example) + '</div>' +
-          '<div class="example-cn">' + esc(w.example_cn) + '</div>' : '') +
+          '<div class="hint" id="learn-hint-line">先想一想，认识还是不认识 · 没想起来点卡片看提示</div>' +
+          '<div class="hint-body" id="hint-area"></div>' +
         '</div>' +
       '</div>' +
       '<div class="btn-row learn-actions">' +
@@ -2839,189 +2911,167 @@
         : '');
     bindLearnHeader();
     var card = document.getElementById('card');
-    card.addEventListener('click', function () {
-      var back = $('.back', card);
-      var flipped = back.style.display !== 'none';
-      $('.front', card).style.display = flipped ? '' : 'none';
-      back.style.display = flipped ? 'none' : '';
-      if (!flipped) animateCardSoft(card);
-    });
+    card.addEventListener('click', function () { revealHint(); });
     bindAudioPills(w.word);
     document.getElementById('btn-known').addEventListener('click', function () { answerLearn(true); });
     document.getElementById('btn-unknown').addEventListener('click', function () { answerLearn(false); });
     var easyBtn = document.getElementById('btn-easy');
-    if (easyBtn) easyBtn.addEventListener('click', function () { answerEasy(); });
+    if (easyBtn) easyBtn.addEventListener('click', function (ev) { ev.stopPropagation(); answerEasy(); });
     animateCardSoft(card);
     // 每次出现自动播放发音：先美式，后英式
     playWordAudio(w.word);
+  }
+  /* 主动点卡片逐级出提示：例句挖空 → 联想提示；用过提示即标记，
+     之后点「认识」按不认识处理。无例句直接联想；无联想如实提示。 */
+  function revealHint() {
+    var item = session && session.currentItem;
+    if (!item || session.phase !== 'self') return;
+    var steps = hintStepsFor(item);
+    if (session.hintLevel >= steps.length) return;
+    var step = steps[session.hintLevel];
+    session.hintLevel += 1;
+    sessionState(item.w.word).hintUsed = true;
+    var area = document.getElementById('hint-area');
+    var line = document.getElementById('learn-hint-line');
+    if (line) {
+      line.textContent = session.hintLevel < steps.length
+        ? '已用提示 · 再点卡片看下一级提示'
+        : '已用提示 · 点「认识」将按不认识处理';
+    }
+    if (!area) return;
+    var w = item.w;
+    if (step === 'example') {
+      area.innerHTML += '<div class="hint-step" id="hint-step-example">' +
+        '<div class="hint-step-label">例句提示</div>' +
+        '<div class="example hint-example">' + esc(maskExampleWord(w.example, w.word)) + '</div>' +
+        (w.example_cn ? '<div class="example-cn">' + esc(w.example_cn) + '</div>' : '') + '</div>';
+      animateCardSoft(document.getElementById('hint-step-example'));
+    } else {
+      var token = ++session.hintToken;
+      area.innerHTML += '<div class="hint-step" id="hint-step-assoc">' +
+        '<div class="hint-step-label">联想提示</div>' +
+        '<div class="hint-assoc" id="hint-assoc-body"><p class="muted">正在整理联想…</p></div></div>';
+      fetchWordExtras(w.word).then(function (ex) {
+        if (!session || token !== session.hintToken || session.phase !== 'self') return;
+        var body = document.getElementById('hint-assoc-body');
+        if (!body) return;
+        var story = ex && ex.assoc ? (ex.assoc.story || ex.assoc) : '';
+        body.innerHTML = (story && typeof story === 'string')
+          ? '<div class="assoc-box"><p style="margin:0">' + esc(story) + '</p></div>'
+          : '<p class="muted">这个词暂无联想提示。</p>';
+      }).catch(function () {
+        if (!session || token !== session.hintToken) return;
+        var body = document.getElementById('hint-assoc-body');
+        if (body) body.innerHTML = '<p class="muted">这个词暂无联想提示。</p>';
+      });
+    }
   }
 
   function answerLearn(known) {
     var item = session && session.currentItem;
     if (!item) return;
     var s = sessionState(item.w.word);
-    if (known) {
-      // 轮内再现认识只过关、不重复记录（判定已在首次自评时记录）
+    if (known && !s.hintUsed) {
+      // 跨组再现认识只过关、不重复记录（判定已在首次自评时记录）
       if (!s.judgment) applyJudgment(item, 'known');
       session.presentationVerdict = 'known';
       session.detailOrigin = 'known';
       renderWordDetail(item.w, true, true, item.kind);
+    } else if (known && s.hintUsed) {
+      // 用过提示后点「认识」：跳详情卡片，标注不认识、按不认识处理
+      if (s.judgment !== 'unknown') applyJudgment(item, 'unknown');
+      scheduleRepeats(item);
+      session.presentationVerdict = 'unknown';
+      session.detailOrigin = 'hint';
+      renderWordDetail(item.w, true, false, item.kind);
     } else {
       if (s.judgment !== 'unknown') applyJudgment(item, 'unknown');
+      scheduleRepeats(item);
       session.presentationVerdict = 'unknown';
       session.detailOrigin = 'unknown';
-      startHintLadder(item);
+      renderWordDetail(item.w, true, false, item.kind);
     }
   }
   function answerEasy() {
     var item = session && session.currentItem;
     if (!item) return;
     if (sessionState(item.w.word).judgment) return;
+    if (sessionState(item.w.word).hintUsed) return; // 用过提示不能再标太简单
     applyJudgment(item, 'easy');
     session.presentationVerdict = 'easy';
     session.detailOrigin = 'easy';
     renderWordDetail(item.w, true, true, item.kind);
   }
 
-  /* ---------- 提示阶梯：例句提示 → 联想提示 → 详情 ---------- */
-  function startHintLadder(item) {
-    var steps = [];
-    if (item.w.example) steps.push('example');
-    steps.push('assoc');
-    session.hintSteps = steps;
-    session.hintIdx = 0;
-    session.phase = 'hint';
-    renderHintStep();
-  }
-  function maskExampleWord(example, word) {
-    var re = new RegExp('\\b' + String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\w*', 'gi');
-    return String(example || '').replace(re, '＿＿＿＿');
-  }
-  function renderHintStep() {
-    var item = session.currentItem;
-    if (!item) return;
-    if (session.hintIdx >= session.hintSteps.length) {
-      session.detailOrigin = 'unknown';
-      renderWordDetail(item.w, true, false, item.kind);
-      return;
-    }
-    var step = session.hintSteps[session.hintIdx];
-    var w = item.w;
-    screen = 'learn-hint';
-    session.phase = 'hint';
-    var token = ++session.hintToken;
-    var bodyHtml;
-    if (step === 'example') {
-      bodyHtml = '<div class="hint-step-label">例句提示</div>' +
-        '<div class="example hint-example">' + esc(maskExampleWord(w.example, w.word)) + '</div>' +
-        (w.example_cn ? '<div class="example-cn">' + esc(w.example_cn) + '</div>' : '');
-    } else {
-      bodyHtml = '<div class="hint-step-label">联想提示</div>' +
-        '<div class="hint-assoc" id="hint-assoc-body"><p class="muted">正在整理联想…</p></div>';
-    }
-    app.innerHTML =
-      learnHeaderHtml(esc(roundTitleLine())) +
-      sessionProgressHtml() +
-      '<div class="flashcard hint-card" id="card">' +
-        unknownToggleHtml(true) +
-        '<div class="kind-row">' + kindBadge(item.kind) +
-        '<span class="kind-badge kind-unknown">不认识</span>' + examBadgesHtml(w.word) + '</div>' +
-        '<div class="word ' + headwordSizeClass(w.word, 'lg') + '">' + esc(w.word) + '</div>' +
-        '<div class="phonetic">' + esc(w.phonetic) + '</div>' +
-        audioPillsHtml() +
-        '<div class="hint-body">' + bodyHtml + '</div>' +
-      '</div>' +
-      '<div class="btn-row learn-actions">' +
-        '<button class="btn" id="btn-hint-next">没想起来</button>' +
-      '</div>';
-    bindLearnHeader();
-    bindAudioPills(w.word);
-    bindUnknownToggle(function () { cancelUnknownToSelf(); });
-    document.getElementById('btn-hint-next').addEventListener('click', function () {
-      session.hintIdx += 1;
-      renderHintStep();
-    });
-    animateCardSoft(document.getElementById('card'));
-    playWordAudio(w.word);
-    if (step === 'assoc') {
-      fetchWordExtras(w.word).then(function (ex) {
-        if (!session || token !== session.hintToken || session.phase !== 'hint') return;
-        var body = document.getElementById('hint-assoc-body');
-        if (!body) return;
-        var story = ex && ex.assoc ? (ex.assoc.story || ex.assoc) : '';
-        if (story && typeof story === 'string') {
-          body.innerHTML = '<div class="assoc-box"><p style="margin:0">' + esc(story) + '</p></div>';
-        } else {
-          // 无联想自动跳步，进详情
-          session.hintIdx += 1;
-          renderHintStep();
-        }
-      }).catch(function () {
-        if (!session || token !== session.hintToken) return;
-        session.hintIdx += 1;
-        renderHintStep();
-      });
-    }
-  }
-  /* 提示阶梯/不认识详情里点小「不认识」取消：撤销判定，回自评页 */
+  /* 不认识详情里点小「不认识」取消：撤销判定，回自评页 */
   function cancelUnknownToSelf() {
     var item = session && session.currentItem;
     if (!item) return;
     restoreSnapshot(item);
     session.presentationVerdict = null;
     session.detailOrigin = null;
+    session.hintLevel = 0;
+    sessionState(item.w.word).hintUsed = false;
     renderLearnCard();
   }
-  /* 详情页底部左下小「不认识」：核心补救场景——点了「认识」（或太简单）
-     进卡片后发现实际不认识，点中改判；再点取消恢复原判定过关。
-     从不认识阶梯进详情的，点它取消则撤销判定回自评页。 */
+  /* 详情页底部左下小「不认识」（全 app 只保留此处与自评页底部）：
+     点了「认识」进卡片发现实际不认识可改判，再点取消恢复原判定；
+     用过提示标不认识的，取消恢复认识；直接点不认识进详情的，
+     取消撤销判定回自评页。改判为不认识时安排后续两组再现，
+     取消时快照回滚一并撤销再现安排，计数不重复。 */
   function toggleUnknownInDetail() {
     var item = session && session.currentItem;
     if (!item) return;
     if (session.presentationVerdict === 'unknown') {
-      if (session.detailOrigin === 'known' || session.detailOrigin === 'easy') {
-        var orig = session.detailOrigin;
+      if (session.detailOrigin === 'known' || session.detailOrigin === 'easy' ||
+          session.detailOrigin === 'hint') {
+        var orig = session.detailOrigin === 'hint' ? 'known' : session.detailOrigin;
         restoreSnapshot(item);
         applyJudgment(item, orig);
         session.presentationVerdict = orig;
+        session.detailOrigin = orig;
         renderWordDetail(item.w, true, true, item.kind);
       } else {
         cancelUnknownToSelf();
       }
     } else {
       applyJudgment(item, 'unknown');
+      scheduleRepeats(item);
       session.presentationVerdict = 'unknown';
       renderWordDetail(item.w, true, false, item.kind);
     }
   }
 
-  /* 每轮小结：本轮词一览，曾不认识的词红标；点「继续下一轮」推进。
-     今日全部完成时不走小结、直接完成页 + 火苗弹窗（不重复弹）。 */
+  /* 组间小结（v1.23 全屏）：本组词一览，曾不认识且还会再现的词红标；
+     「下一组」固定屏幕底部，不用滑到底。今日全部完成时不走小结、
+     直接完成页 + 火苗弹窗（不重复弹）。 */
   function renderRoundSummary() {
     stopAudio();
     screen = 'learn-summary';
     session.phase = 'summary';
     var rows = session.round.map(function (it) {
       var s = sessionState(it.w.word);
-      var red = s.everUnknown;
+      var red = s.everUnknown && hasPendingRepeat(it.w.word);
       return '<div class="word-row summary-row' + (red ? ' summary-unknown' : '') + '">' +
         '<div class="row-top"><span class="w">' + esc(it.w.word) +
-        (red ? ' <span class="kind-badge kind-unknown">曾不认识</span>' : '') +
+        (red ? ' <span class="kind-badge kind-unknown">曾不认识 · 还会再现</span>' : '') +
         (s.judgment === 'easy' ? ' <span class="kind-badge kind-known">太简单</span>' : '') +
         '</span><span class="ph">' + esc(it.w.phonetic || '') + '</span></div>' +
         '<div class="m">' + esc(coreMeaningText(it.w)) + '</div></div>';
     }).join('');
     var unknownCount = session.round.filter(function (it) {
-      return sessionState(it.w.word).everUnknown;
+      return sessionState(it.w.word).everUnknown && hasPendingRepeat(it.w.word);
     }).length;
     app.innerHTML =
-      learnHeaderHtml('第 ' + session.roundNo + ' 轮小结') +
+      '<div class="summary-screen">' +
+      learnHeaderHtml('第 ' + session.roundNo + ' 组小结') +
       sessionProgressHtml() +
-      '<div class="card"><p class="result-big">第 ' + session.roundNo + ' 轮背完了</p>' +
-      '<p class="muted" style="text-align:center">本轮 ' + session.round.length + ' 个词' +
-      (unknownCount ? '，其中 ' + unknownCount + ' 个曾不认识（红标），已进生疏名单、明天再见。' : '，全部认识。') +
+      '<div class="card"><p class="result-big">第 ' + session.roundNo + ' 组背完了</p>' +
+      '<p class="muted" style="text-align:center">本组 ' + session.round.length + ' 个词' +
+      (unknownCount ? '，其中 ' + unknownCount + ' 个曾不认识（红标），已进生疏名单、后续组还会再现巩固。' : '，全部认识。') +
       '</p></div>' + rows +
-      '<button class="btn block" id="btn-summary-next">继续下一轮</button>';
+      '<div class="summary-actions"><button class="btn block" id="btn-summary-next">下一组</button></div>' +
+      '</div>';
     bindLearnHeader();
     document.getElementById('btn-summary-next').addEventListener('click', function () { startRound(); });
     animatePage(true);
@@ -3055,7 +3105,7 @@
   }
 
   /* ---------- 释义精简与考频标注（v1.20） ----------
-     背词详情/翻卡/小结/刷题/短文小窗只给 1–2 个高频常用义项（标「常考义项」），
+     背词详情/小结/刷题/短文小窗给核心释义（按词性分行高频常用义，标「常考义项」），
      查词（全屏搜索/词库点词）给全义项，并加四级/六级高频（或四级词/六级词）
      徽标与词级「考频 N」徽标。义项取舍口径：现有数据无单义项频率字段，
      按词典释义顺序取每词性首个主干义项（最多 2 个词性、每义项最多 3 个
@@ -3157,34 +3207,56 @@
     if (cur.trim()) parts.push(cur.trim());
     return parts.filter(function (x) { return !!x; }).slice(0, 3).join('，');
   }
-  /* 常考义项：最多 2 个词性组、每组首个主干义项（同义 chunk ≤3） */
+  /* 核心释义（v1.23 扇贝式给法）：data/core-meanings.js 离线表
+     window.CET_CORE_MEANINGS[word] = "adj. 现在的，目前的；出席的，
+     在场的 / n. 礼物；现在 / v. 提出；呈现"——按词性分行、每行
+     1–3 个高频常用义，多源合并排序 + 高频多义词人工校对生成。
+     表里没有的词（词典词等）回退旧口径：最多 2 个词性组首义。 */
+  var CORE_MEANINGS = window.CET_CORE_MEANINGS || {};
+  function coreMeaningOf(entry) {
+    if (!entry || !entry.word) return '';
+    return CORE_MEANINGS[String(entry.word).toLowerCase()] || '';
+  }
   function coreSenses(entry) {
+    var core = coreMeaningOf(entry);
+    if (core) {
+      return core.split(' / ').map(function (line) {
+        var m = line.match(/^([a-z]+\.)\s*(.*)$/);
+        return m ? { pos: m[1], sense: m[2] } : { pos: '', sense: line };
+      }).filter(function (x) { return !!x.sense; });
+    }
     var groups = parseMeaningGroups(entry && entry.meaning, entry && entry.pos);
     return groups.slice(0, 2).map(function (g) {
       return { pos: g.pos, sense: trimSynonyms(g.senses[0]) };
     }).filter(function (x) { return !!x.sense; });
   }
   function coreMeaningText(entry) {
+    var core = coreMeaningOf(entry);
+    if (core) return core;
     if (!entry || !entry.meaning) return '';
-    var core = coreSenses(entry);
-    if (!core.length) return String(entry.meaning).split('\n')[0];
-    return core.map(function (c) { return (c.pos ? c.pos + ' ' : '') + c.sense; }).join('；');
+    var senses = coreSenses(entry);
+    if (!senses.length) return String(entry.meaning).split('\n')[0];
+    return senses.map(function (c) { return (c.pos ? c.pos + ' ' : '') + c.sense; }).join('；');
   }
-  /* 释义区 HTML：mode='core' 只给常考义项；mode='full' 给全义项，
-     常考义项逐条加「常考义项」小标注。 */
+  /* 释义区 HTML：mode='core' 只给核心释义（按词性分行）；
+     mode='full' 给全义项，核心义项逐条加「常考义项」小标注。 */
   function meaningHtml(entry, mode) {
-    if (!entry || !entry.meaning) return '<span class="muted">正在查词典…</span>';
-    var groups = parseMeaningGroups(entry.meaning, entry.pos);
-    if (!groups.length) return '<b>' + esc(entry.meaning).replace(/\n/g, '<br>') + '</b>';
+    if (!entry || (!entry.meaning && !coreMeaningOf(entry))) return '<span class="muted">正在查词典…</span>';
     if (mode === 'core') {
-      return coreSenses(entry).map(function (c) {
+      return coreSenses(entry).map(function (c, i) {
         return '<div class="sense-row">' + (c.pos ? '<span class="pos">' + esc(c.pos) + '</span> ' : '') +
-          '<b>' + esc(c.sense) + '</b><span class="core-badge">常考义项</span></div>';
+          '<b>' + esc(c.sense) + '</b>' + (i === 0 ? '<span class="core-badge">常考义项</span>' : '') + '</div>';
       }).join('');
     }
+    var groups = parseMeaningGroups(entry.meaning, entry.pos);
+    if (!groups.length) return '<b>' + esc(entry.meaning).replace(/\n/g, '<br>') + '</b>';
+    var coreText = coreMeaningOf(entry);
     return groups.map(function (g, gi) {
       return g.senses.map(function (sense, si) {
-        var isCore = gi < 2 && si === 0;
+        var chunks = String(sense).split(/[，、,]/).map(function (x) { return x.trim(); }).filter(Boolean);
+        var isCore = coreText
+          ? chunks.some(function (ch) { return ch.length >= 2 && coreText.indexOf(ch) !== -1; })
+          : (gi < 2 && si === 0);
         return '<div class="sense-row">' + (si === 0 && g.pos ? '<span class="pos">' + esc(g.pos) + '</span> ' : '') +
           '<b>' + esc(sense) + '</b>' + (isCore ? '<span class="core-badge">常考义项</span>' : '') + '</div>';
       }).join('');
@@ -3528,7 +3600,7 @@
     return parts.join(' · ');
   }
 
-  /* ---------- 背词详情页（认识/太简单直接进，不认识走完提示阶梯进） ----------
+  /* ---------- 背词详情页（认识/太简单/不认识/用过提示都进） ----------
      六模块与叠页详情共用同一组件，释义只给常考义项（core 模式）；
      底部行左下小「✕ 不认识」补救按钮（v1.21 起从卡片右上角移至底部，
      与「下一个」同一行）：点了「认识」进卡片发现实际不认识可改判，
@@ -3543,7 +3615,8 @@
     var verdictBadge = verdict === 'easy'
       ? '<span class="kind-badge kind-known">太简单 · 已掌握</span>'
       : (verdict === 'unknown' || known === false
-        ? '<span class="kind-badge kind-unknown">不认识</span>'
+        ? '<span class="kind-badge kind-unknown">' +
+          (session && session.detailOrigin === 'hint' ? '不认识 / 用过提示' : '不认识') + '</span>'
         : '<span class="kind-badge kind-known">认识</span>');
     var badgeRow = '<div class="kind-row" style="text-align:center">' + kindBadge(kind || 'new') +
       verdictBadge + '</div>';
