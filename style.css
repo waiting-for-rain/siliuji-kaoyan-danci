@@ -3117,3 +3117,74 @@ body.in-learn .app {
   color: var(--accent);
 }
 .suggest-row .register-badge { flex: none; }
+
+/* ---------- v1.29 ColorOS 真机录屏逐帧拆解同步（第二段 80 秒） ----------
+   学自用户录屏：展开模糊先行内容后到、开关选中中心填充扩散、滑杆
+   拖动放大+800ms 残留、展开层留边悬浮、顶部玻璃横幅、翻页视差。
+   只动呈现与交互层，背词逻辑/释义/进度存储零改动。 */
+/* ① 模糊先行：遮罩先糊透压暗（约 180ms），卡片延迟约 90ms 自触点旅行、
+   减速落定无过冲；关闭逆序略短。 */
+@keyframes blur-first-in {
+  from { opacity: 0; backdrop-filter: blur(0px) saturate(1); -webkit-backdrop-filter: blur(0px) saturate(1); }
+  to { opacity: 1; backdrop-filter: blur(12px) saturate(1.45); -webkit-backdrop-filter: blur(12px) saturate(1.45); }
+}
+.modal-overlay { animation: blur-first-in 0.3s var(--ease-fluid) both; }
+@keyframes travel-in {
+  from { opacity: 0.25; transform: translate(var(--origin-x, 0px), var(--origin-y, 24px)) scale(0.84); }
+  to { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+.modal-card.origin-pop-in { animation: travel-in 0.36s var(--ease-fluid) 90ms backwards; }
+.modal-card { animation-delay: 90ms; }
+/* 搜索/详情留边悬浮玻璃层：四周露底、磨砂+轮廓光+大圆角 */
+.detail-page {
+  inset: calc(env(safe-area-inset-top, 0px) + 10px) 10px calc(env(safe-area-inset-bottom, 0px) + 10px) 10px;
+  border-radius: 30px;
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-hi), 0 24px 60px rgba(0,0,0,0.28), 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+}
+.app.search-screen-in { animation-delay: 60ms; }
+/* ② 中心填充扩散：开关/分段/导航/改判/主题卡选中态自中心扩散填满，
+   约 200ms；无界玻璃只扩散光晕不铺实底。 */
+@keyframes fill-spread {
+  from { clip-path: circle(0% at 50% 50%); opacity: 0.4; }
+  to { clip-path: circle(120% at 50% 50%); opacity: 1; }
+}
+.switch { position: relative; overflow: hidden; isolation: isolate; }
+.switch::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1;
+  background: linear-gradient(160deg, #34c759, #28a745);
+  clip-path: circle(0% at 50% 50%); opacity: 0;
+  transition: clip-path 0.22s var(--ease-fluid), opacity 0.18s ease;
+}
+.switch.on::before { clip-path: circle(120% at 50% 50%); opacity: 1; }
+.seg-track .chip.active, .nav-btn.active .nav-ico,
+.unknown-toggle.selected, .theme-card.selected, .chip.active, .level-btn.active {
+  animation: fill-spread 0.22s var(--ease-fluid) both;
+}
+:root[data-palette="wujie"] .switch::before { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, #34c759 34%, transparent), transparent 72%); }
+:root[data-palette="wujie"] .seg-track .chip.active,
+:root[data-palette="wujie"] .nav-btn.active .nav-ico,
+:root[data-palette="wujie"] .unknown-toggle.selected { animation-name: fill-spread; }
+/* ② 滚轮拖动放大+残留确认态 */
+.wheel-wrap { transition: transform 0.28s var(--ease-fluid), filter 0.28s ease; transform-origin: 50% 50%; }
+.wheel-wrap.wheel-active { transform: scale(1.045); filter: brightness(1.06); }
+.wheel-wrap.wheel-active .wheel-band { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 10px 28px color-mix(in srgb, var(--accent) 30%, transparent); }
+.wheel-wrap.wheel-residual { transform: scale(1.018); }
+.wheel-wrap.wheel-residual .wheel-item.selected { text-shadow: 0 2px 14px color-mix(in srgb, var(--accent) 45%, transparent); }
+/* ① 翻页视差：内容横滑时光场背景近静止、只反向微移 */
+.page-aurora { transition: transform 0.46s var(--ease-fluid); }
+body.parallax-left .page-aurora { transform: translate3d(-10px, 0, 0) scale(1.02); }
+body.parallax-right .page-aurora { transform: translate3d(10px, 0, 0) scale(1.02); }
+/* ⑤ 顶部玻璃横幅 toast（样式在 app.js 内联定位，留边悬浮不推挤内容） */
+#app-toast { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay, .modal-card.origin-pop-in, .modal-card,
+  .seg-track .chip.active, .nav-btn.active .nav-ico,
+  .unknown-toggle.selected, .theme-card.selected, .chip.active, .level-btn.active { animation: none; }
+  .wheel-wrap, .page-aurora, .switch::before { transition: none; }
+  .wheel-wrap.wheel-active, .wheel-wrap.wheel-residual { transform: none; filter: none; }
+  body.parallax-left .page-aurora, body.parallax-right .page-aurora { transform: none; }
+}
