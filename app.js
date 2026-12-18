@@ -173,7 +173,7 @@
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.28';
+  var APP_VERSION = '1.29';
   var DICT_WORD_COUNT = 36976; // 英汉词典（data/dict.js，ECDICT 裁剪 + v1.28 俚语/口语/网络用语扩充）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -366,7 +366,7 @@
     if (!t) {
       t = document.createElement('div');
       t.id = 'app-toast';
-      t.style.cssText = 'position:fixed;left:50%;bottom:76px;transform:translate(-50%,10px) scale(.96);opacity:0;transition:transform .42s cubic-bezier(.34,1.45,.64,1),opacity .3s ease;background:rgba(22,40,58,.92);backdrop-filter:blur(12px) saturate(1.5);-webkit-backdrop-filter:blur(12px) saturate(1.5);border:1px solid rgba(255,255,255,.22);color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:99;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 28px rgba(0,0,0,.28);max-width:88vw;text-align:center;';
+      t.style.cssText = 'position:fixed;left:50%;top:calc(env(safe-area-inset-top, 0px) + 14px);transform:translate(-50%,-18px) scale(.96);opacity:0;transition:transform .42s cubic-bezier(.34,1.45,.64,1),opacity .3s ease;background:rgba(22,40,58,.92);backdrop-filter:blur(12px) saturate(1.5);-webkit-backdrop-filter:blur(12px) saturate(1.5);border:1px solid rgba(255,255,255,.22);color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:99;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 28px rgba(0,0,0,.28);max-width:88vw;text-align:center;';
       document.body.appendChild(t);
     }
     t.textContent = msg;
@@ -377,7 +377,7 @@
     clearTimeout(t._timer);
     t._timer = setTimeout(function () {
       t.style.opacity = '0';
-      t.style.transform = 'translate(-50%,8px) scale(.97)';
+      t.style.transform = 'translate(-50%,-14px) scale(.97)';
       setTimeout(function () { t.style.display = 'none'; }, 320);
     }, 3500);
   }
@@ -1716,6 +1716,7 @@
       lastSlideDir = slide;
       lastSlideAt = nowMs;
       el.classList.add('page-slide-' + slide);
+      document.body.classList.add('parallax-' + slide);
     } else {
       el.classList.add('page-enter');
       if (full) el.classList.add('page-enter-full');
@@ -1728,6 +1729,8 @@
       el.classList.remove('page-slide-left');
       el.classList.remove('page-slide-right');
       el.classList.remove('page-slide-reversed');
+      document.body.classList.remove('parallax-left');
+      document.body.classList.remove('parallax-right');
     }, 680);
   }
   /* 底栏四栏顺序：点到更靠右的栏页面向左滚（'left'），
@@ -2361,9 +2364,30 @@
       });
     }
     paint();
+    /* v1.29 滚轮拖动态放大+残留确认（ColorOS 滑杆语言）：滚动/按住时
+       wrap 打 wheel-active 放大亮起，停稳后保留 wheel-residual 约 800ms
+       再退场，反馈不随操作结束立即中断。 */
+    var wheelWrap = wheel.closest ? wheel.closest('.wheel-wrap') : null;
+    var wheelResidualTimer = null;
+    function wheelWake() {
+      if (!wheelWrap) return;
+      wheelWrap.classList.add('wheel-active');
+      wheelWrap.classList.remove('wheel-residual');
+      if (wheelResidualTimer) clearTimeout(wheelResidualTimer);
+      wheelResidualTimer = setTimeout(function () {
+        wheelWrap.classList.remove('wheel-active');
+        wheelWrap.classList.add('wheel-residual');
+        wheelResidualTimer = setTimeout(function () {
+          wheelWrap.classList.remove('wheel-residual');
+        }, 800);
+      }, 180);
+    }
+    wheel.addEventListener('pointerdown', wheelWake, { passive: true });
+    wheel.addEventListener('wheel', wheelWake, { passive: true });
     var rafPending = false;
     var snapTimer = null;
     wheel.addEventListener('scroll', function () {
+      wheelWake();
       if (!rafPending) {
         rafPending = true;
         var tickFn = window.requestAnimationFrame || function (fn) { setTimeout(fn, 16); };
