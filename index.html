@@ -19,7 +19,7 @@
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.style.colorScheme = theme;
     var palette = window.localStorage.getItem('cet-palette');
-    if (['liuguang', 'qingzhu', 'jiaofu', 'luori', 'yinghua'].indexOf(palette) !== -1) {
+    if (['liuguang', 'qingzhu', 'jiaofu', 'luori', 'yinghua', 'wujie'].indexOf(palette) !== -1) {
       document.documentElement.setAttribute('data-palette', palette);
     }
     if (window.localStorage.getItem('cet-skip-splash') === 'on') {
@@ -46,6 +46,9 @@
   <span class="flame-spark" style="--s:4;--sx:2px;--sdx:-10px"></span>
 </div>
 <div class="page-aurora"></div>
+<!-- 渐进模糊边缘（v1.27）：内容滚到状态栏下/浮岛上方时渐糊消失，不硬切 -->
+<div class="edge-fade-top" aria-hidden="true"></div>
+<div class="edge-fade-bottom" aria-hidden="true"></div>
 <header class="topbar">
   <div class="top-actions">
     <span class="streak-pill" id="streak-pill" title="连续打卡"><svg class="flame" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg><span id="streak-num">连续打卡 0 天</span></span>

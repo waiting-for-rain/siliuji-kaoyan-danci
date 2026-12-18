@@ -123,7 +123,27 @@
    白热核心+饱和主题色光晕，JS 弹簧物理驱动膨起/朝指拉伸/偏移/倾斜/
    速度拖拽，松开过冲回弹，--press 随按住时长/压力增长；全覆盖所有
    button/[role=button]/链接/表单按钮与词库卡片，闪卡/弹窗背板/开屏/
-   滚轮弱光跟随不形变。只动样式与触点引擎，不改逻辑与进度存储。 */
+   滚轮弱光跟随不形变。只动样式与触点引擎，不改逻辑与进度存储。
+   v1.26：UI 动画与效果细化（参考 ColorOS 17）——光场漂移、错落
+   入场、卡片流体滑入、提示揭开、进度流光、主题平滑过渡等。
+   v1.27：ColorOS 16/17 系统对照改造（规范 coloros-interaction-spec.md，
+   空间版两轮先行后同步）五类——①过渡：火苗/退出确认/单词小卡自触点
+   弹性展开、关闭沿原路缩回，搜索流体展开+取消逆向收缩，层级旧层
+   轻缩变暗，错落统一量级，底栏横滑中途可反转；②细节：轮廓光系统、
+   顶底渐进模糊边缘、按压阴影随 --press 收紧、圆角统一；③样式：
+   分段胶囊药丸滑块、图标瓷砖更圆、标题粗重数字等宽、主题色只染
+   光晕高光选中态；④布局：底栏浮岛更透明留空、分隔线弱化、一屏
+   一主按钮；⑤交互：速度感知（慢拖阻力快甩拉伸）、分段/导航/筛选
+   不抬指滑选（背词判定键与刷题选项排除）、按下即亮、选中回弹同步
+   轻震。新增第六主题「无界玻璃」：静置按钮无背景填充只有文字/图标，
+   主按钮极淡蓝色轮廓光、不认识红色文字淡红轮廓、选中靠轮廓光、
+   开关轮廓环发光旋钮；触摸玻璃显形（填充随按压渐入、触点光跟随、
+   边缘高光内发光、弹性形变回弹、松开消散），覆盖全部按钮位置，
+   卡片光场不变，深浅色可读；按钮逐组对齐（认识/不认识等宽等高、
+   改判小钮与下一个、导航四丸、分段、开关、六主题色块 3×2），
+   保存目标与取消圆角统一。只动样式与交互呈现，背词逻辑/释义/
+   进度存储/今日短文/火苗/设置目标零改动，新主题选择存现有
+   cet-palette 设置键、不清数据。 */
 (function () {
   'use strict';
 
@@ -153,7 +173,7 @@
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.26';
+  var APP_VERSION = '1.27';
   var DICT_WORD_COUNT = 36556; // 英汉词典（data/dict.js，ECDICT 裁剪）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -743,6 +763,7 @@
   function closeArticleWord() {
     var m = document.getElementById('article-word-modal');
     if (m && m.parentNode) m.parentNode.removeChild(m);
+    syncLayerRecede();
     articleWordOpen = false;
     articleWordToken += 1;
     stopAudio();
@@ -774,8 +795,13 @@
       '</div>';
     document.body.appendChild(overlay);
     articleWordOpen = true;
-    overlay.addEventListener('click', function (ev) { if (ev.target === overlay) closeArticleWord(); });
-    document.getElementById('btn-aw-close').addEventListener('click', function () { closeArticleWord(); });
+    applyOriginPop(overlay);
+    overlay.addEventListener('click', function (ev) {
+      if (ev.target === overlay) requestOriginClose(overlay, closeArticleWord);
+    });
+    document.getElementById('btn-aw-close').addEventListener('click', function () {
+      requestOriginClose(overlay, closeArticleWord);
+    });
     document.getElementById('btn-aw-audio-us').addEventListener('click', function () { playSingleAccent(entry.word, 2); });
     document.getElementById('btn-aw-audio-uk').addEventListener('click', function () { playSingleAccent(entry.word, 1); });
     playWordAudio(entry.word);
@@ -1663,6 +1689,8 @@
      quiz-empty | detail-bank。各 render 函数负责更新。 */
   var screen = 'today';
   var pageAnimTimer = null;
+  var lastSlideDir = null;
+  var lastSlideAt = 0;
   /* full=true 为全屏页（背词/单词详情/刷题），用更淡稍慢的转场；
      slide='left'|'right' 为底栏四页水平滚动切换（CSS .page-slide-left/right，
      减少动态效果时关），与普通转场互斥、只加一种。 */
@@ -1673,8 +1701,17 @@
     el.classList.remove('page-enter-full');
     el.classList.remove('page-slide-left');
     el.classList.remove('page-slide-right');
+    el.classList.remove('page-slide-reversed');
     void el.offsetWidth; // 强制回流，让动画可重播
     if (slide === 'left' || slide === 'right') {
+      /* v1.27 横滑可打断反转：上一横滑未落定（460ms 内）就反向点回，
+         不等播完、不硬切——反向重播并缩短时长，从当前节奏折返。 */
+      var nowMs = Date.now();
+      if (lastSlideDir && slide !== lastSlideDir && nowMs - lastSlideAt < 460) {
+        el.classList.add('page-slide-reversed');
+      }
+      lastSlideDir = slide;
+      lastSlideAt = nowMs;
       el.classList.add('page-slide-' + slide);
     } else {
       el.classList.add('page-enter');
@@ -1687,6 +1724,7 @@
       el.classList.remove('page-enter-full');
       el.classList.remove('page-slide-left');
       el.classList.remove('page-slide-right');
+      el.classList.remove('page-slide-reversed');
     }, 680);
   }
   /* 底栏四栏顺序：点到更靠右的栏页面向左滚（'left'），
@@ -1713,7 +1751,64 @@
       if (el._softToken === token) el.classList.remove('card-soft-in');
     }, 450);
   }
-  /* ---------- 设置：主题颜色（五套）+ 按键震动开关 + 跳过开屏开关 ----------
+  /* ---------- 触点起源弹窗（v1.27，ColorOS 无缝动画「从哪来、到哪去」）----------
+     全局记住最近一次 pointerdown 位置；弹窗挂载后量自身中心与触点的
+     偏移写 --origin-x/--origin-y，CSS origin-pop-in 自触点附近弹性展开，
+     关闭时 origin-pop-out 沿原路缩回再真正卸载。键盘/程序打开无新鲜
+     触点则自中心升起；reduced-motion 直接关闭不播动画。 */
+  var lastTouchPoint = null;
+  document.addEventListener('pointerdown', function (ev) {
+    lastTouchPoint = { x: ev.clientX, y: ev.clientY, at: Date.now() };
+  }, { capture: true, passive: true });
+  function prefersReducedMotion() {
+    try {
+      return !!(window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) { return false; }
+  }
+  /* 层级加深时旧层轻缩变暗（v1.27）：弹窗/详情叠页打开时 body 打类，
+     CSS 让 #app 变暗降饱和、顶/底栏轻缩；#app 本身不做 transform，
+     免得成为贴底固定按钮（认识/下一个/下一组）的包含块把按钮带偏。
+     详情叠页之间则由上一层 detail-page 自身轻缩（见 openWordDetail）。 */
+  function syncLayerRecede() {
+    var on = false;
+    try {
+      on = !!document.querySelector('.modal-overlay') ||
+        (typeof detailStack !== 'undefined' && detailStack.length > 0);
+    } catch (e) {}
+    document.body.classList.toggle('layer-receded-on', on);
+  }
+  function applyOriginPop(overlay) {
+    if (!overlay) return;
+    syncLayerRecede();
+    var card = overlay.querySelector('.modal-card');
+    if (!card) return;
+    card.classList.add('contour-glow');
+    var ox = 0, oy = 24;
+    if (lastTouchPoint && Date.now() - lastTouchPoint.at <= 4000) {
+      var rect = card.getBoundingClientRect();
+      if (rect && rect.width) {
+        ox = Math.max(-120, Math.min(120, (lastTouchPoint.x - (rect.left + rect.width / 2)) * 0.55));
+        oy = Math.max(-160, Math.min(160, (lastTouchPoint.y - (rect.top + rect.height / 2)) * 0.55));
+      }
+    }
+    card.style.setProperty('--origin-x', ox.toFixed(1) + 'px');
+    card.style.setProperty('--origin-y', oy.toFixed(1) + 'px');
+    card.classList.add('origin-pop-in');
+  }
+  /* 沿原路缩回关闭：先播 230ms 逆向动画再执行 done（真正卸载/离开）；
+     reduced-motion 或已在关闭中则不重复。程序性关闭（切页/返回键）仍走
+     各自的立即关闭函数，不被动画拖住。 */
+  function requestOriginClose(overlay, done) {
+    if (!overlay || prefersReducedMotion()) { done(); return; }
+    if (overlay.getAttribute('data-closing') === '1') return;
+    overlay.setAttribute('data-closing', '1');
+    var card = overlay.querySelector('.modal-card');
+    overlay.classList.add('backdrop-out');
+    if (card) { card.classList.remove('origin-pop-in'); card.classList.add('origin-pop-out'); }
+    setTimeout(done, 230);
+  }
+  /* ---------- 设置：主题颜色（六套）+ 按键震动开关 + 跳过开屏开关 ----------
      只存 localStorage 独立键，不进学习状态：主题 cet-palette（默认流光溢彩），
      震动 cet-haptics（'on'/'off'，默认开、仅 'off' 为关），
      跳过开屏 cet-skip-splash（'on'/'off'，默认关、仅 'on' 为跳过）。
@@ -1727,7 +1822,11 @@
     { id: 'qingzhu', name: '青竹金雷', desc: '翠竹绿配金色雷光', stops: ['#0a7a52', '#17b26a', '#7ac74f', '#d9b23a', '#c9971c', '#0e9f8a', '#2fbf71'] },
     { id: 'jiaofu', name: '教父酒红', desc: '深酒红配旧金', stops: ['#4a0e1c', '#7f1d2d', '#a41623', '#c9a227', '#8e2a3c', '#5e1224', '#9b2226'] },
     { id: 'luori', name: '落日熔金', desc: '晚霞橙金玫瑰', stops: ['#ff4e50', '#fc913a', '#ffb347', '#ff6b9d', '#c94f7c', '#7b2d5b', '#ff7a45'] },
-    { id: 'yinghua', name: '樱雪粉紫', desc: '樱粉配薰衣草紫', stops: ['#d6336c', '#f06595', '#f9a8c9', '#b388eb', '#9775fa', '#748ffc', '#e599f7'] }
+    { id: 'yinghua', name: '樱雪粉紫', desc: '樱粉配薰衣草紫', stops: ['#d6336c', '#f06595', '#f9a8c9', '#b388eb', '#9775fa', '#748ffc', '#e599f7'] },
+    /* 无界玻璃（v1.27 第六主题）：按钮静置无背景填充，只有文字/图标与
+       极淡轮廓光；触摸时 ColorOS 玻璃材质显形、松开消散。材质全在
+       style.css :root[data-palette="wujie"] 段，色卡为清透玻璃虹彩。 */
+    { id: 'wujie', name: '无界玻璃', desc: '按钮无背景 · 触摸显形', stops: ['#ffffff', '#dbeafe', '#bae6fd', '#e0e7ff', '#fae8ff', '#ccfbf1', '#eff6ff'] }
   ];
   function isPaletteId(id) {
     return PALETTES.some(function (p) { return p.id === id; });
@@ -1886,6 +1985,7 @@
   function closeFlamePopup() {
     var m = document.getElementById('flame-modal');
     if (m && m.parentNode) m.parentNode.removeChild(m);
+    syncLayerRecede();
     flamePopupOpen = false;
   }
   /* 背完一组单词后弹出：火苗 + 「已经连续 n 天」，不显示等级条件 */
@@ -1905,8 +2005,13 @@
       '</div>';
     document.body.appendChild(overlay);
     flamePopupOpen = true;
-    overlay.addEventListener('click', function (ev) { if (ev.target === overlay) closeFlamePopup(); });
-    document.getElementById('btn-flame-continue').addEventListener('click', closeFlamePopup);
+    applyOriginPop(overlay);
+    overlay.addEventListener('click', function (ev) {
+      if (ev.target === overlay) requestOriginClose(overlay, closeFlamePopup);
+    });
+    document.getElementById('btn-flame-continue').addEventListener('click', function () {
+      requestOriginClose(overlay, closeFlamePopup);
+    });
   }
   /* 火苗等级页：「我的」标题旁入口点开，显示当前火苗与 20 级各自条件 */
   function renderFlameLevels() {
@@ -1957,14 +2062,21 @@
       '<button class="btn danger" id="btn-exit-confirm" type="button">退出</button>' +
       '</div></div>';
     document.body.appendChild(overlay);
-    document.getElementById('btn-exit-cancel').addEventListener('click', closeExitDialog);
+    applyOriginPop(overlay);
+    document.getElementById('btn-exit-cancel').addEventListener('click', function () {
+      requestOriginClose(overlay, closeExitDialog);
+    });
     document.getElementById('btn-exit-confirm').addEventListener('click', function () {
       var k = exitDialogKind;
-      closeExitDialog();
-      if (k === 'learn') exitLearnMode();
-      else { quiz = null; renderQuizSetup(); animatePage(); }
+      requestOriginClose(overlay, function () {
+        closeExitDialog();
+        if (k === 'learn') exitLearnMode();
+        else { quiz = null; renderQuizSetup(); animatePage(); }
+      });
     });
-    overlay.addEventListener('click', function (ev) { if (ev.target === overlay) closeExitDialog(); });
+    overlay.addEventListener('click', function (ev) {
+      if (ev.target === overlay) requestOriginClose(overlay, closeExitDialog);
+    });
     var cancelBtn = document.getElementById('btn-exit-cancel');
     if (cancelBtn && cancelBtn.focus) cancelBtn.focus();
   }
@@ -1972,6 +2084,7 @@
     exitDialogKind = null;
     var m = document.getElementById('exit-modal');
     if (m && m.parentNode) m.parentNode.removeChild(m);
+    syncLayerRecede();
   }
   function backToBankCats() {
     bankCategoryId = null;
@@ -2434,7 +2547,7 @@
       '<button class="switch' + (skipSplashOn ? ' on' : '') + '" id="switch-skip-splash" type="button" role="switch" aria-checked="' + (skipSplashOn ? 'true' : 'false') + '" aria-label="跳过开屏动画"><span class="switch-knob"></span></button></div>' +
       '<div class="setting-row-main" style="margin-top:16px">' + tileHtml('palette', 'pink') +
       '<div><div class="setting-title">主题颜色</div>' +
-      '<div class="setting-desc">换一套配色，主按钮的液体流光也会跟着换</div></div></div>' +
+      '<div class="setting-desc">换一套主题，按钮的液体流光也会跟着换；无界玻璃的按钮没有背景，摸上去才显形</div></div></div>' +
       '<div class="theme-grid">' + themeCardsHtml + '</div></div>' +
       '<div class="card settings-entry-card legal-entry-card">' +
       LEGAL_PAGES.map(function (pg) {
@@ -3584,7 +3697,11 @@
       '<h2>单词详情</h2></div>' +
       detailCardHtml(entry, '', (opts && opts.mode) || 'full') + extraHtml + '</div>';
     document.body.appendChild(page);
+    if (detailStack.length) {
+      detailStack[detailStack.length - 1].el.classList.add('layer-receded');
+    }
     detailStack.push({ el: page, word: entry.word });
+    syncLayerRecede();
     $('[data-detail-back]', page).addEventListener('click', closeWordDetail);
     bindDetailAudio(page, entry.word);
     var toggleBtn = $('[data-toggle-unfamiliar]', page);
@@ -3609,6 +3726,10 @@
     stopAudio();
     var el = top.el;
     el.classList.add('pop-out');
+    if (detailStack.length) {
+      detailStack[detailStack.length - 1].el.classList.remove('layer-receded');
+    }
+    syncLayerRecede();
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 330);
   }
   function closeAllWordDetails() {
@@ -3616,6 +3737,7 @@
       var top = detailStack.pop();
       if (top.el.parentNode) top.el.parentNode.removeChild(top.el);
     }
+    syncLayerRecede();
   }
   function progressText(p) {
     if (!p || !p.seen) return '还没学过这个词' + (p && p.unfamiliar ? ' · 生疏词' : '');
@@ -4099,7 +4221,7 @@
         '</div>';
     }).join('');
     function filterChip(value, label) {
-      return '<button class="chip' + (bankFilter === value ? ' active' : '') + '" data-f="' + value +
+      return '<button class="chip' + (bankFilter === value ? ' active' : '') + '" data-slide-select="" data-f="' + value +
         '" type="button" aria-pressed="' + (bankFilter === value ? 'true' : 'false') + '">' + label + '</button>';
     }
     app.innerHTML =
@@ -4263,28 +4385,48 @@
     dictOpenWord = null;
     renderDict();
     window.scrollTo(0, 0);
-    animatePage(true);
+    /* v1.27 搜索流体展开：自顶部搜索入口弹性展开（CSS search-screen-in
+       + search-form-in），不再走普通整页转场；reduced-motion 时 CSS 关动画。 */
+    app.classList.remove('search-screen-out');
+    app.classList.add('search-screen-in');
+    setTimeout(function () { app.classList.remove('search-screen-in'); }, 460);
     var input = document.getElementById('dict-search');
     if (input) { try { input.focus(); } catch (e) {} }
   }
   function openDict() { openSearch('bank'); }
   function backFromDict() {
     stopAudio();
+    app.classList.remove('search-screen-in');
+    app.classList.remove('search-screen-out');
     if (searchReturn === 'today') showView('today');
     else backToBankCats();
+  }
+  /* 取消搜索：沿展开原路逆向收缩一拍再真正返回（返回键直接返回，
+     与空间版一致）；reduced-motion 立即返回。 */
+  var searchClosing = false;
+  function cancelSearch() {
+    if (searchClosing) return;
+    if (prefersReducedMotion()) { backFromDict(); return; }
+    searchClosing = true;
+    app.classList.remove('search-screen-in');
+    app.classList.add('search-screen-out');
+    setTimeout(function () {
+      searchClosing = false;
+      backFromDict();
+    }, 250);
   }
   function renderDict() {
     screen = 'dict';
     app.innerHTML =
       '<h2>查单词</h2>' +
-      '<div class="search-head">' +
+      '<div class="search-head search-form-in">' +
       '<div class="search-wrap"><span class="search-icon">⌕</span>' +
       '<input type="search" id="dict-search" aria-label="查单词" placeholder="输入英文单词或中文释义…" value="' +
       esc(dictQuery) + '" autocomplete="off"></div>' +
       '<button class="btn ghost search-cancel" id="btn-dict-back" type="button">取消</button></div>' +
       '<p class="subtitle">开源英汉词典 ECDICT 收录 ' + DICT_WORD_COUNT + ' 词，输入时实时联想，点单词看详情，离线可用。</p>' +
       '<div id="dict-results">' + dictResultsHtml() + '</div>';
-    document.getElementById('btn-dict-back').addEventListener('click', backFromDict);
+    document.getElementById('btn-dict-back').addEventListener('click', cancelSearch);
     var input = document.getElementById('dict-search');
     input.addEventListener('input', function () {
       dictQuery = input.value;
@@ -4385,6 +4527,28 @@
   var liqActive = null;   // 当前按压中的状态
   var liqSettling = [];   // 松开后弹簧回弹中的状态
   var liqRaf = 0;
+  /* 不抬指滑选（v1.27，ColorOS 菜单/分段滑选）：按下始于分段 chip、
+     底栏导航、词库筛选 chip 或顶栏级别胶囊时才武装，滑入相邻项即
+     当场选中（光与选中一起交接），松开落定。背词判定键（认识/
+     不认识/改判/太简单）与刷题选项明确排除——滑过绝不提交判定。 */
+  var liqSlideSelected = null;
+  var SLIDE_SELECT_SEL = '.seg-track .chip, .nav-btn, [data-slide-select], .level-btn';
+  var SLIDE_EXCLUDE_SEL = '#btn-known, #btn-unknown, .unknown-toggle, .easy-btn, .opt';
+  function slideSelectableOf(el) {
+    if (!el || !el.closest) return null;
+    if (el.closest(SLIDE_EXCLUDE_SEL)) return null;
+    var hit = el.closest(SLIDE_SELECT_SEL);
+    if (!hit || hit.disabled) return null;
+    return hit;
+  }
+  function slideSelectableAt(x, y) {
+    var el = null;
+    try { el = document.elementFromPoint(x, y); } catch (e) {}
+    return slideSelectableOf(el);
+  }
+  /* 选中回弹同步轻震：形变落定一拍（约 190ms）再震，与视觉回弹同步；
+     受设置「按键震动」开关门控（buzz 内部判断）。 */
+  function settleTick() { buzz(); }
   function liqNow() {
     return (window.performance && performance.now) ? performance.now() : Date.now();
   }
@@ -4444,17 +4608,20 @@
       }
       if (!st.weak && !liqReduced) {
         var amp = st.amp;
-        var tSx = st.released ? 1 : (1.028 + Math.abs(st.nx) * 0.047 + st.drag) * (0.6 + amp * 0.4) + (1 - amp) * 0.4;
-        var tSy = st.released ? 1 : (1.028 + Math.abs(st.ny) * 0.032) * (0.6 + amp * 0.4) + (1 - amp) * 0.4;
+        /* 速度感知（柔性反馈）：慢拖有阻力、快甩拉伸——拉伸/偏移随
+           手指速度放大并饱和（speedFactor 0.68–1.23，liqMove 更新）。 */
+        var sf = st.speedFactor || 0.85;
+        var tSx = st.released ? 1 : (1.028 + Math.abs(st.nx) * 0.047 * sf + st.drag) * (0.6 + amp * 0.4) + (1 - amp) * 0.4;
+        var tSy = st.released ? 1 : (1.028 + Math.abs(st.ny) * 0.032 * sf) * (0.6 + amp * 0.4) + (1 - amp) * 0.4;
         if (st.released) { tSx = 1; tSy = 1; }
         st.tSx = tSx; st.tSy = tSy;
-        st.tX = st.released ? 0 : st.nx * 6 * amp;
-        st.tY = st.released ? 0 : st.ny * 4 * amp;
+        st.tX = st.released ? 0 : Math.max(-6, Math.min(6, st.nx * 6 * amp * sf));
+        st.tY = st.released ? 0 : Math.max(-5, Math.min(5, st.ny * 4 * amp * sf));
         st.tRot = st.released ? 0 : st.nx * 2.2 * amp;
         liqSpring(st, 'sx', 'vsx', tSx, dt, zeta);
         liqSpring(st, 'sy', 'vsy', tSy, dt, zeta);
-        liqSpring(st, 'x', 'vx', st.released ? 0 : st.nx * 6 * amp, dt, zeta);
-        liqSpring(st, 'y', 'vy', st.released ? 0 : st.ny * 4 * amp, dt, zeta);
+        liqSpring(st, 'x', 'vx', st.tX, dt, zeta);
+        liqSpring(st, 'y', 'vy', st.tY, dt, zeta);
         liqSpring(st, 'rot', 'vrot', st.released ? 0 : st.nx * 2.2 * amp, dt, zeta);
         st.drag *= Math.pow(0.0018, dt); // 速度拖拽快速衰减
       }
@@ -4506,7 +4673,7 @@
     var st = {
       el: el, weak: !!weak || (el.classList && el.classList.contains('article-word')),
       rect: r, tx: x - r.left, ty: y - r.top,
-      nx: 0, ny: 0, press: 0.25, fade: 1, pressure: pressure || 0,
+      nx: 0, ny: 0, press: 0.6, fade: 1, pressure: pressure || 0, speedFactor: 0.85,
       sx: 1, sy: 1, x: 0, y: 0, rot: 0,
       vsx: 0, vsy: 0, vx: 0, vy: 0, vrot: 0, drag: 0,
       downAt: liqNow(), last: liqNow(), released: false,
@@ -4542,6 +4709,26 @@
       liqRelease(st);
       return;
     }
+    // 滑选交接：仅按下始于滑选控件时武装，滑入相邻项当场选中；
+    // 松开的 click 落在共同祖先上不重复触发，滑回首项则松开重选。
+    if (liqSlideSelected && !st.weak) {
+      var slideTarget = slideSelectableAt(x, y);
+      /* 筛选 chip 点击会整页重渲染、元素换新，用稳定键判同项，
+         免得手指停在同一项上反复触发重渲染。 */
+      var slideKey = function (el) {
+        return el.id || el.getAttribute('data-view') || el.getAttribute('data-f') ||
+          el.getAttribute('data-scope') || el.getAttribute('data-type') ||
+          el.getAttribute('data-size') || '';
+      };
+      if (slideTarget && slideTarget !== liqSlideSelected &&
+          !(slideKey(slideTarget) && slideKey(slideTarget) === slideKey(liqSlideSelected))) {
+        liqSlideSelected = slideTarget;
+        slideTarget.click();
+        settleTick();
+      } else if (slideTarget) {
+        liqSlideSelected = slideTarget;
+      }
+    }
     // 滑到相邻按钮：光效交接
     var over = liqTargetAt(x, y, null);
     if (over && over !== st.el && !st.weak) {
@@ -4549,11 +4736,12 @@
       liqPress(over, x, y, pressure, false);
       return;
     }
-    // 速度拖拽：滑动越快拉伸越多（上限克制）
+    // 速度拖拽：滑动越快拉伸越多（上限克制）；速度因子供形变目标用
     var now = liqNow();
     var dtm = Math.max(1, now - st.lastMoveAt);
     var speed = Math.sqrt(Math.pow(x - st.lastX, 2) + Math.pow(y - st.lastY, 2)) / dtm; // px/ms
     st.drag = Math.min(0.04, speed * 0.024);
+    st.speedFactor = 0.68 + Math.min(0.55, (speed * 1000) / 2600);
     st.lastX = x; st.lastY = y; st.lastMoveAt = now;
     liqUpdatePoint(st, x, y, pressure);
     liqWrite(st); // 每帧/每次移动直写，高光中心实时等于触点
@@ -4565,6 +4753,7 @@
     if (!t || !t.closest) return;
     var btn = t.closest(LIQ_SEL);
     if (btn && !btn.disabled) {
+      liqSlideSelected = slideSelectableOf(t);
       var el = btn;
       if (btn.classList && btn.classList.contains('nav-btn')) {
         el = btn.querySelector('.nav-ico') || btn;
@@ -4579,7 +4768,17 @@
     if (!liqActive) return;
     liqMove(ev.clientX, ev.clientY, ev.pressure);
   }, { passive: true, capture: true });
-  function liqClearAll() { if (liqActive) liqRelease(liqActive); }
+  function liqClearAll() {
+    var settleEl = liqActive && liqActive.el;
+    if (liqSlideSelected || (settleEl && settleEl.classList &&
+        (settleEl.classList.contains('switch') ||
+         (settleEl.classList.contains('chip') && settleEl.closest &&
+          settleEl.closest('.seg-track'))))) {
+      setTimeout(settleTick, 190);
+    }
+    liqSlideSelected = null;
+    if (liqActive) liqRelease(liqActive);
+  }
   document.addEventListener('pointerup', liqClearAll, true);
   document.addEventListener('pointercancel', liqClearAll, true);
   window.addEventListener('blur', liqClearAll);
@@ -4712,7 +4911,10 @@
       fetchAntonyms: fetchAntonyms,
       dismissSplash: dismissSplash,
       renderMe: renderMe,
-      renderQuizSetup: renderQuizSetup
+      renderQuizSetup: renderQuizSetup,
+      cancelSearch: cancelSearch,
+      slideSelectableOf: slideSelectableOf,
+      syncLayerRecede: syncLayerRecede
     };
   } catch (e) {}
 })();

@@ -2311,3 +2311,743 @@ input[type="reset"]::after, .bank-cat-card::after,
   html.theme-anim body, html.theme-anim .card, html.theme-anim .topbar,
   html.theme-anim .bottomnav, html.theme-anim .flashcard { transition: none; }
 }
+
+/* ================================================================
+   v1.27 ColorOS 16/17 系统对照层（2026-12-18，规范
+   coloros-interaction-spec.md，空间版两轮先行后同步 APK）
+   五类：①过渡动画 ②细节 ③样式 ④布局 ⑤交互逻辑（JS 侧在 app.js：
+   速度感知、不抬指滑选、按下即亮、回弹同步轻震、横滑可反转）。
+   只动呈现层：背词逻辑/释义/进度存储/今日短文/火苗/目标零改动。
+   数值为视频/评测反推逼近值，非官方参数。transform/opacity 优先，
+   blur 只给顶底两条薄渐进模糊带与浮岛底栏。
+   ================================================================ */
+:root {
+  --ease-fluid: cubic-bezier(0.24, 0.92, 0.32, 1);
+  --ease-spring-soft: cubic-bezier(0.3, 1.35, 0.45, 1);
+}
+/* 分隔线弱化：靠留白与玻璃层级分界（深浅各一档） */
+:root:not([data-theme="dark"]) { --border: #e9ebf1; }
+[data-theme="dark"] { --border: #23242a; }
+.suggest-row + .suggest-row { border-top-color: color-mix(in srgb, var(--border) 45%, transparent); }
+.phrase-row { border-bottom-color: color-mix(in srgb, var(--border) 55%, transparent); }
+.legal-entry + .legal-entry { border-top-color: color-mix(in srgb, var(--border) 55%, transparent); }
+
+/* ---- ③ 样式：标题粗重、数字等宽 ---- */
+body { font-variant-numeric: tabular-nums; }
+h2 { font-weight: 800; letter-spacing: -0.02em; }
+h3 { letter-spacing: -0.01em; }
+.bank-cat-count, .trio-item .num, .stat .num, .result-big { font-variant-numeric: tabular-nums; }
+
+/* ---- ② 细节：轮廓光 Contour Glow ----
+   选中/当前表面靠一圈柔和发光轮廓与背景分离，不用粗边框、
+   不大面积铺主题色（主题色只染光晕/高光/选中态）。 */
+.contour-glow {
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.4),
+    0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent),
+    0 0 22px -4px rgba(var(--glow-rgb), 0.5),
+    0 14px 34px -16px rgba(20, 26, 40, 0.28);
+}
+.bank-cat-card.is-current {
+  background: linear-gradient(170deg,
+    color-mix(in srgb, var(--accent) 7%, var(--surface)), var(--surface));
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.4),
+    0 0 22px -4px rgba(var(--glow-rgb), 0.5),
+    0 14px 34px -16px rgba(20, 26, 40, 0.28);
+}
+.chip.active, .level-btn.active {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.4),
+    0 0 16px -4px rgba(var(--glow-rgb), 0.55),
+    0 4px 12px rgba(20, 26, 40, 0.14);
+}
+.nav-btn.active .nav-ico {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -8px 14px rgba(0, 0, 0, 0.12),
+    0 0 18px -4px rgba(var(--glow-rgb), 0.65),
+    0 8px 18px -6px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.seg-thumb {
+  border-radius: 999px;
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.36),
+    0 0 16px -5px rgba(var(--glow-rgb), 0.5),
+    0 4px 12px rgba(20, 26, 40, 0.14);
+}
+.wheel-band { border-radius: 999px; }
+.theme-card.selected {
+  border-color: transparent;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 44%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 20px -6px rgba(var(--glow-rgb), 0.55),
+    0 10px 24px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* ---- ② 细节：按压阴影随 --press 收紧 ----
+   按下的玻璃被压向表面：投影随按压深度缩短收紧，轮廓光同时变亮。 */
+[data-touching="1"] {
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 0 1px rgba(255, 255, 255, calc(var(--press, 0) * 0.55)),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), calc(0.3 + var(--press, 0) * 0.4)),
+    inset 0 0 calc(18px + var(--press, 0) * 22px) color-mix(in srgb, var(--accent) 16%, transparent),
+    0 0 0 calc(var(--press, 0) * 4px) rgba(var(--glow-rgb), calc(var(--press, 0) * 0.14)),
+    0 calc(10px - var(--press, 0) * 6px) calc(26px - var(--press, 0) * 13px) -8px
+      color-mix(in srgb, var(--accent) calc(24% + var(--press, 0) * 22%), transparent);
+}
+.btn.danger-ghost[data-touching="1"], .btn.danger[data-touching="1"],
+.unknown-toggle[data-touching="1"] {
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 0 1px rgba(255, 255, 255, calc(var(--press, 0) * 0.5)),
+    inset 0 0 calc(18px + var(--press, 0) * 22px) color-mix(in srgb, var(--vermillion) 20%, transparent),
+    0 0 0 calc(var(--press, 0) * 4px) color-mix(in srgb, var(--vermillion) calc(var(--press, 0) * 14%), transparent),
+    0 calc(10px - var(--press, 0) * 6px) calc(26px - var(--press, 0) * 13px) -8px
+      color-mix(in srgb, var(--vermillion) calc(24% + var(--press, 0) * 22%), transparent);
+}
+
+/* ---- ②④ 渐进模糊边缘 + 浮岛导航 ----
+   内容滚到状态栏下/浮岛上方渐糊消失不硬切；浮岛更透明、四周留空、
+   悬浮于内容之上，内容从其下滚过。 */
+.edge-fade-top, .edge-fade-bottom {
+  position: fixed;
+  inset-inline: 0;
+  z-index: 9;
+  pointer-events: none;
+}
+.edge-fade-top {
+  top: 0;
+  height: calc(env(safe-area-inset-top, 0px) + 26px);
+  -webkit-backdrop-filter: blur(7px) saturate(1.5);
+  backdrop-filter: blur(7px) saturate(1.5);
+  -webkit-mask-image: linear-gradient(180deg, black 18%, transparent);
+  mask-image: linear-gradient(180deg, black 18%, transparent);
+}
+.edge-fade-bottom {
+  bottom: 0;
+  height: 118px;
+  -webkit-backdrop-filter: blur(9px) saturate(1.5);
+  backdrop-filter: blur(9px) saturate(1.5);
+  -webkit-mask-image: linear-gradient(0deg, black 42%, transparent);
+  mask-image: linear-gradient(0deg, black 42%, transparent);
+}
+body.in-learn .edge-fade-bottom { display: none; }
+.bottomnav {
+  left: max(20px, env(safe-area-inset-left, 0px));
+  right: max(20px, env(safe-area-inset-right, 0px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  background: color-mix(in srgb, var(--surface) 46%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.9);
+  backdrop-filter: blur(28px) saturate(1.9);
+}
+
+/* ---- ① 过渡：层级加深，旧层轻缩变暗 ----
+   #app 只降透明度变暗，不做 transform/filter（两者都会成为贴底
+   固定按钮认识/下一个/下一组的包含块，弹窗打开时按钮会跳位）；
+   顶/底栏轻缩，详情叠页的上一层自身轻缩变暗；过渡可中途反转。 */
+.app { transition: opacity 0.36s var(--ease-fluid); }
+body.layer-receded-on .app { opacity: 0.84; }
+.topbar { transition: transform 0.36s var(--ease-fluid), opacity 0.36s var(--ease-fluid); }
+body.layer-receded-on .topbar { transform: scale(0.99); opacity: 0.9; }
+.bottomnav { transition: transform 0.36s var(--ease-fluid), opacity 0.36s var(--ease-fluid); }
+body.layer-receded-on .bottomnav { transform: translate3d(0, 0, 0) scale(0.985); opacity: 0.9; }
+.detail-page { transition: transform 0.36s var(--ease-fluid), opacity 0.36s var(--ease-fluid), filter 0.36s var(--ease-fluid); }
+.detail-page.layer-receded {
+  animation: none;
+  transform: scale(0.985) translateY(4px);
+  opacity: 0.82;
+  filter: brightness(0.94) saturate(0.92);
+}
+
+/* ---- ① 过渡：触点起源弹窗，从哪来回哪去 ---- */
+@keyframes origin-pop-in {
+  0% { opacity: 0.25; transform: translate(var(--origin-x, 0px), var(--origin-y, 24px)) scale(0.82); }
+  62% { opacity: 1; transform: translate(calc(var(--origin-x, 0px) * -0.04), calc(var(--origin-y, 0px) * -0.04)) scale(1.012); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+.modal-card.origin-pop-in { animation: origin-pop-in 0.42s var(--ease-spring-soft) backwards; }
+@keyframes origin-pop-out {
+  from { opacity: 1; transform: translate(0, 0) scale(1); }
+  to { opacity: 0.2; transform: translate(var(--origin-x, 0px), var(--origin-y, 24px)) scale(0.84); }
+}
+.modal-card.origin-pop-out { animation: origin-pop-out 0.23s var(--ease-fluid) both; }
+@keyframes backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+.modal-overlay.backdrop-out { animation: backdrop-out 0.23s ease-out both; }
+
+/* ---- ① 过渡：搜索流体展开 / 取消逆向收缩 ---- */
+@keyframes search-screen-in {
+  0% { opacity: 0.35; transform: translateY(-14px) scale(0.985); clip-path: inset(0 0 62% 0 round 28px); }
+  100% { opacity: 1; transform: translateY(0) scale(1); clip-path: inset(0 0 0% 0 round 0px); }
+}
+.app.search-screen-in { transform-origin: 50% 0; animation: search-screen-in 0.4s var(--ease-fluid) backwards; }
+@keyframes search-screen-out {
+  from { opacity: 1; transform: translateY(0) scale(1); clip-path: inset(0 0 0% 0 round 0px); }
+  to { opacity: 0.3; transform: translateY(-12px) scale(0.986); clip-path: inset(0 0 64% 0 round 28px); }
+}
+.app.search-screen-out { transform-origin: 50% 0; animation: search-screen-out 0.25s var(--ease-fluid) both; }
+@keyframes search-form-in {
+  0% { opacity: 0.4; transform: scaleX(0.94) translateY(-4px); }
+  62% { opacity: 1; transform: scaleX(1.008) translateY(0); }
+  100% { opacity: 1; transform: scaleX(1) translateY(0); }
+}
+.search-form-in { transform-origin: 0 50%; animation: search-form-in 0.44s var(--ease-spring-soft) backwards; }
+.search-wrap { transition: box-shadow 0.35s var(--ease-fluid), transform 0.35s var(--ease-spring-soft); }
+.search-wrap:focus-within { transform: scale(1.012); }
+
+/* ---- ① 过渡：入场错落统一量级 ----
+   20–40ms 间隔、8–16px 位移、0.98→1 缩放、250–400ms 减速，
+   全 app 收敛到同一量级，不再各表面自定数字。 */
+@keyframes page-enter {
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.98); }
+  60% { opacity: 1; }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes page-enter-full {
+  from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.98); }
+  60% { opacity: 1; }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.app.page-enter > *:nth-child(-n+16),
+.app.page-enter-full > *:nth-child(-n+16) { animation-duration: 0.36s; }
+.app.page-enter > *:nth-child(2), .app.page-enter-full > *:nth-child(2) { animation-delay: 32ms; }
+.app.page-enter > *:nth-child(3), .app.page-enter-full > *:nth-child(3) { animation-delay: 64ms; }
+.app.page-enter > *:nth-child(4), .app.page-enter-full > *:nth-child(4) { animation-delay: 96ms; }
+.app.page-enter > *:nth-child(5), .app.page-enter-full > *:nth-child(5) { animation-delay: 128ms; }
+.app.page-enter > *:nth-child(6), .app.page-enter-full > *:nth-child(6) { animation-delay: 160ms; }
+.app.page-enter > *:nth-child(7), .app.page-enter-full > *:nth-child(7) { animation-delay: 192ms; }
+.app.page-enter > *:nth-child(n+8):nth-child(-n+16),
+.app.page-enter-full > *:nth-child(n+8):nth-child(-n+16) { animation-delay: 224ms; }
+.app.page-slide-left > *:nth-child(-n+16),
+.app.page-slide-right > *:nth-child(-n+16) { animation-duration: 0.36s; }
+.app.page-slide-left > *:nth-child(2), .app.page-slide-right > *:nth-child(2) { animation-delay: 24ms; }
+.app.page-slide-left > *:nth-child(3), .app.page-slide-right > *:nth-child(3) { animation-delay: 48ms; }
+.app.page-slide-left > *:nth-child(4), .app.page-slide-right > *:nth-child(4) { animation-delay: 72ms; }
+.app.page-slide-left > *:nth-child(n+5):nth-child(-n+16),
+.app.page-slide-right > *:nth-child(n+5):nth-child(-n+16) { animation-delay: 96ms; }
+/* 横滑中途反转：时长收短，从当前节奏折返不跳变 */
+.app.page-slide-reversed > *:nth-child(-n+16) { animation-duration: 0.3s; }
+.suggest-row { animation-duration: 0.34s; animation-delay: calc(var(--d, 0) * 26ms); }
+.summary-row { animation-delay: calc(var(--d, 0) * 32ms); }
+.mod-sec { animation-duration: 0.36s; animation-delay: calc(var(--d, 0) * 32ms); }
+.flame-level-row { animation-delay: calc(var(--d, 0) * 28ms); }
+.article-body p { animation-duration: 0.38s; }
+.article-body p:nth-child(2) { animation-delay: 40ms; }
+.article-body p:nth-child(3) { animation-delay: 80ms; }
+.article-body p:nth-child(4) { animation-delay: 120ms; }
+.article-body p:nth-child(5) { animation-delay: 160ms; }
+.article-body p:nth-child(n+6) { animation-delay: 200ms; }
+
+/* ---- ③④ 样式/布局：控件趋圆、圆角统一、一屏一主按钮 ---- */
+.tile { border-radius: 36%; }
+.card { border-radius: 28px; }
+.opt { border-radius: 20px; }
+.theme-card { border-radius: 20px; }
+.seg-track { border-radius: 999px; }
+.seg-track .chip { border-radius: 999px; }
+.assoc-box { border-radius: 16px; }
+/* 次要操作退后一步，主按钮是每屏唯一重心 */
+.btn.secondary { color: color-mix(in srgb, var(--text) 82%, var(--dim)); }
+
+/* ---- 按钮逐组对齐（全主题共用几何，无界玻璃只去填充不改尺寸） ---- */
+.btn-row { align-items: stretch; }
+.btn-row .btn {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 52px; text-align: center;
+}
+/* 认识 / 不认识：等宽（flex 1 1 0）等高（同 min-height 同 padding） */
+.learn-actions .btn { min-height: 54px; padding-top: 12px; padding-bottom: 12px; }
+/* 改判小钮与「下一个」：同行等高、垂直居中 */
+.detail-actions { align-items: stretch; }
+.detail-actions .unknown-toggle-bottom,
+.detail-actions .btn.detail-next {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 54px; margin: 0; text-align: center;
+}
+.summary-actions .btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; min-height: 54px; text-align: center;
+}
+/* 导航四丸：等宽等高胶囊，标签同基线 */
+.nav-btn { align-items: center; }
+.nav-btn .nav-ico {
+  width: 56px; height: 32px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.nav-btn .nav-label { line-height: 1.3; }
+/* 分段：三等分、等高、文字居中 */
+.seg-track .chip {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 36px; text-align: center;
+}
+/* 筛选 chip 同高 */
+.tag-row .chip { display: inline-flex; align-items: center; min-height: 34px; }
+/* 开关：56×32 轨道、24 旋钮，行内垂直居中 */
+.switch { align-self: center; }
+/* 六主题色块 3×2：等宽等高，预览/名称/描述同基线 */
+.theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+.theme-card { display: flex; flex-direction: column; height: 100%; }
+.theme-preview { flex: none; }
+.theme-desc { flex: 1; }
+/* 发音双钮等宽等高 */
+.audio-row .audio-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 92px; height: 34px;
+}
+/* 顶栏级别双丸等宽等高 */
+.level-btn { min-width: 52px; min-height: 28px; text-align: center; }
+/* 保存目标 / 取消：同排等宽等高、圆角统一为胶囊（.btn 本为 999px） */
+#btn-save-targets, #btn-cancel-targets { border-radius: 999px; }
+@media (max-width: 400px) {
+  /* 小屏仍保持主题色块 3×2，只收间距与字号，不改列数 */
+  .theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .theme-card { padding: 6px; }
+  .theme-preview { height: 34px; }
+  .theme-name { font-size: 12px; }
+  .theme-desc { font-size: 10px; }
+  .nav-btn .nav-ico { width: 50px; }
+}
+
+/* ================================================================
+   无界玻璃（v1.27 第六主题，与五主题并列、设置里切换、选择持久化
+   存 cet-palette）：静置按钮没有背景填充——无底色块、无实色胶囊，
+   只有文字/图标本身与极淡轮廓光；按钮材质仿 ColorOS，靠边缘高光、
+   轮廓光、内发光、触点光跟随与弹性形变显形：摸上去玻璃填充随
+   按压渐入、触点光跟随、松开消散回归无背景。主按钮极淡蓝色轮廓
+   光光晕提示重心，不认识红色文字淡红轮廓，选中靠轮廓光主题色，
+   开关轮廓环发光旋钮。覆盖全部按钮位置；卡片与光场背景不变。
+   边框只去颜色不去宽度，按钮几何与逐组对齐原样保留。
+   ================================================================ */
+:root[data-palette="wujie"] {
+  --bg-light: #edf0f5;
+  --accent-light: #0a63c8;
+  --accent-dark: #6db3ff;
+  --sky: #38b6e8;
+  --sky-soft: #bfe6f7;
+  --cornflower: #5b8def;
+  --steel: #3d6ea5;
+  --glow-rgb: 56, 150, 220;
+  --glass-tint-light-rgb: 191, 230, 247;
+  --glass-tint-dark-rgb: 91, 141, 239;
+  --liq-1-rgb: 0, 174, 239;
+  --liq-2-rgb: 56, 189, 248;
+  --liq-3-rgb: 129, 140, 248;
+  --liq-4-rgb: 192, 132, 252;
+  --liq-5-rgb: 244, 114, 182;
+  --liq-6-rgb: 45, 212, 191;
+  --liq-7-rgb: 96, 165, 250;
+  --blob-a-rgb: 125, 211, 252;
+  --blob-b-rgb: 167, 139, 250;
+  --blob-c-rgb: 45, 212, 191;
+  /* 无填充垫底时文字对比加深一档，保证深浅色可读 */
+  --dim: #646c7a;
+  --vermillion: #d92d20;
+  --ok: #067647;
+  --good: #067647;
+  --bad: #d92d20;
+}
+:root[data-palette="wujie"][data-theme="dark"] {
+  --dim: #a7adb8;
+  --vermillion: #ff6b5e;
+  --ok: #2fbf8f;
+  --good: #2fbf8f;
+  --bad: #ff6b5e;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="wujie"]:not([data-theme="light"]) {
+    --dim: #a7adb8;
+    --vermillion: #ff6b5e;
+    --ok: #2fbf8f;
+    --good: #2fbf8f;
+    --bad: #ff6b5e;
+  }
+}
+
+/* ---- 静置：所有按钮位置无背景填充 ---- */
+:root[data-palette="wujie"] .btn,
+:root[data-palette="wujie"] .glass-btn,
+:root[data-palette="wujie"] .glass-btn-primary,
+:root[data-palette="wujie"] .glass-btn-danger,
+:root[data-palette="wujie"] .glass-btn-danger-ghost,
+:root[data-palette="wujie"] .chip,
+:root[data-palette="wujie"] .audio-btn,
+:root[data-palette="wujie"] .icon-btn,
+:root[data-palette="wujie"] .net-resync,
+:root[data-palette="wujie"] .opt,
+:root[data-palette="wujie"] .easy-btn,
+:root[data-palette="wujie"] .unknown-toggle,
+:root[data-palette="wujie"] .level-btn,
+:root[data-palette="wujie"] .nav-btn .nav-ico,
+:root[data-palette="wujie"] .seg-track .chip,
+:root[data-palette="wujie"] .word-chip,
+:root[data-palette="wujie"] .suggest-row,
+:root[data-palette="wujie"] .dict-row,
+:root[data-palette="wujie"] .settings-entry,
+:root[data-palette="wujie"] .legal-entry,
+:root[data-palette="wujie"] .bank-cat-open,
+:root[data-palette="wujie"] .search-entry,
+:root[data-palette="wujie"] .flame-entry,
+:root[data-palette="wujie"] .text-btn,
+:root[data-palette="wujie"] .article-word-close,
+:root[data-palette="wujie"] :where(
+  button:not(.bank-cat-card):not(.theme-card),
+  [role="button"]:not(.bank-cat-card):not(.word-row),
+  a[href], select, summary,
+  input[type="button"], input[type="submit"], input[type="reset"]
+) {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: none;
+}
+/* 边框保宽度（对齐不变）只去颜色；行分隔线与卡片表面保留 */
+:root[data-palette="wujie"] .btn,
+:root[data-palette="wujie"] .glass-btn,
+:root[data-palette="wujie"] .glass-btn-primary,
+:root[data-palette="wujie"] .chip,
+:root[data-palette="wujie"] .audio-btn,
+:root[data-palette="wujie"] .icon-btn,
+:root[data-palette="wujie"] .opt,
+:root[data-palette="wujie"] .easy-btn,
+:root[data-palette="wujie"] .unknown-toggle,
+:root[data-palette="wujie"] .word-chip,
+:root[data-palette="wujie"] .search-entry,
+:root[data-palette="wujie"] .flame-entry {
+  border-color: transparent;
+}
+
+/* ---- 层级靠光，不靠填充 ---- */
+/* 主按钮：极淡蓝色轮廓光 + 光晕 + 主题色粗字，无实色背景 */
+:root[data-palette="wujie"] .glass-btn-primary,
+:root[data-palette="wujie"] .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost) {
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.3),
+    0 0 22px -6px rgba(var(--glow-rgb), 0.55);
+}
+/* 危险/不认识：红色文字 + 淡红轮廓，无红色底块 */
+:root[data-palette="wujie"] .glass-btn-danger,
+:root[data-palette="wujie"] .btn.danger {
+  color: var(--vermillion);
+  font-weight: 700;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--vermillion) 42%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 22px -6px color-mix(in srgb, var(--vermillion) 55%, transparent);
+}
+:root[data-palette="wujie"] .glass-btn-danger-ghost,
+:root[data-palette="wujie"] .btn.danger-ghost {
+  color: var(--vermillion);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--vermillion) 32%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 18px -8px color-mix(in srgb, var(--vermillion) 45%, transparent);
+}
+/* 改判小钮：静置弱灰字，选中红轮廓光（非实红填充） */
+:root[data-palette="wujie"] .unknown-toggle { color: var(--dim); }
+:root[data-palette="wujie"] .unknown-toggle.selected {
+  color: var(--vermillion);
+  border-color: transparent;
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--vermillion) 60%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 20px -4px color-mix(in srgb, var(--vermillion) 55%, transparent);
+}
+/* 次要/幽灵/普通钮：只有文字，静置无轮廓 */
+:root[data-palette="wujie"] .btn.secondary,
+:root[data-palette="wujie"] .glass-btn,
+:root[data-palette="wujie"] .chip,
+:root[data-palette="wujie"] .audio-btn,
+:root[data-palette="wujie"] .icon-btn,
+:root[data-palette="wujie"] .opt,
+:root[data-palette="wujie"] .word-chip { color: var(--text); }
+:root[data-palette="wujie"] .btn.ghost { color: var(--accent); border-color: transparent; }
+:root[data-palette="wujie"] .easy-btn { color: var(--dim); }
+:root[data-palette="wujie"] .text-btn { color: var(--accent); }
+:root[data-palette="wujie"] .flame-entry {
+  color: #e85d04;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, #ff7a18 36%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 16px -6px rgba(255, 122, 24, 0.5);
+}
+/* 选中态：轮廓光主题色 + 粗字（筛选/级别/分段/导航） */
+:root[data-palette="wujie"] .chip.active,
+:root[data-palette="wujie"] .level-btn.active,
+:root[data-palette="wujie"] .seg-track .chip.active {
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 44%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.32),
+    0 0 18px -5px rgba(var(--glow-rgb), 0.55);
+}
+:root[data-palette="wujie"] .seg-track {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-palette="wujie"] .seg-thumb {
+  background: transparent;
+  border-color: transparent;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.3),
+    0 0 18px -5px rgba(var(--glow-rgb), 0.55);
+}
+:root[data-palette="wujie"] .level-switch,
+:root[data-palette="wujie"] .streak-pill {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+/* 导航浮岛：无胶囊填充无边，模糊与底渐进模糊保可读；选中轮廓光 */
+:root[data-palette="wujie"] .bottomnav {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+:root[data-palette="wujie"] .nav-btn.active .nav-ico {
+  color: var(--accent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.3),
+    0 0 18px -5px rgba(var(--glow-rgb), 0.55);
+}
+/* 开关：轮廓环轨道 + 发光旋钮；开=绿环绿旋钮，关=静旋钮 */
+:root[data-palette="wujie"] .switch {
+  background: transparent;
+  border-color: transparent;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dim) 48%, transparent),
+    inset 0 1px 0 var(--glass-hi);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-palette="wujie"] .switch.on {
+  background: transparent;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ok) 62%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 16px -5px color-mix(in srgb, var(--ok) 60%, transparent);
+}
+:root[data-palette="wujie"] .switch .switch-knob {
+  background: linear-gradient(180deg, #ffffff, color-mix(in srgb, var(--dim) 22%, #ffffff));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px color-mix(in srgb, var(--dim) 30%, transparent),
+    0 2px 7px rgba(20, 26, 40, 0.22);
+}
+:root[data-palette="wujie"] .switch.on .switch-knob {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ok) 72%, #ffffff), var(--ok));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.1),
+    0 2px 9px color-mix(in srgb, var(--ok) 45%, transparent);
+}
+/* 刷题判定：轮廓 + 光晕，不洗色 */
+:root[data-palette="wujie"] .opt.correct {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ok);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--ok) 68%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 20px -6px color-mix(in srgb, var(--ok) 60%, transparent);
+}
+:root[data-palette="wujie"] .opt.wrong {
+  background: transparent;
+  border-color: transparent;
+  color: var(--vermillion);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--vermillion) 62%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 20px -6px color-mix(in srgb, var(--vermillion) 55%, transparent);
+}
+/* 主题色卡：预览色块是预览本身保留，卡身无填充、选中轮廓光 */
+:root[data-palette="wujie"] .theme-card {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+:root[data-palette="wujie"] .theme-card.selected {
+  background: transparent;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 20px -6px rgba(var(--glow-rgb), 0.55);
+}
+:root[data-palette="wujie"] .theme-card.selected .theme-check {
+  background: var(--accent);
+  color: #ffffff;
+}
+/* 搜索：静置细轮廓，聚焦一息玻璃 + 主题光环 */
+:root[data-palette="wujie"] .search-entry {
+  color: var(--dim);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dim) 30%, transparent),
+    inset 0 1px 0 var(--glass-hi);
+}
+:root[data-palette="wujie"] input[type="search"] {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--dim) 30%, transparent);
+  box-shadow: inset 0 1px 0 var(--glass-hi);
+}
+:root[data-palette="wujie"] input[type="search"]:focus {
+  background: color-mix(in srgb, var(--surface) 42%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.4),
+    0 0 0 4px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+/* 目标滚轮：选中带轮廓光无填充，轮身更透 */
+:root[data-palette="wujie"] .wheel {
+  background: color-mix(in srgb, var(--border) 18%, transparent);
+}
+:root[data-palette="wujie"] .wheel-band {
+  background: transparent;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 18px -6px rgba(var(--glow-rgb), 0.5);
+  animation: none;
+}
+
+/* ---- 触摸：玻璃显形 ----
+   填充按按压深度（--press，液体引擎直写）混入：静置全透明，
+   手指落下即亮一息、按住越久越实，松开随弹簧消散。触点光
+   （::after 白热核心+主题光晕）、边缘高光、内发光、朝指拉伸
+   形变与回弹共用 v1.25 液体引擎，主题只换材质不换引擎。 */
+:root[data-palette="wujie"] .btn[data-touching="1"],
+:root[data-palette="wujie"] .glass-btn[data-touching="1"],
+:root[data-palette="wujie"] .chip[data-touching="1"],
+:root[data-palette="wujie"] .audio-btn[data-touching="1"],
+:root[data-palette="wujie"] .icon-btn[data-touching="1"],
+:root[data-palette="wujie"] .opt[data-touching="1"],
+:root[data-palette="wujie"] .easy-btn[data-touching="1"],
+:root[data-palette="wujie"] .level-btn[data-touching="1"],
+:root[data-palette="wujie"] .nav-btn .nav-ico[data-touching="1"],
+:root[data-palette="wujie"] .seg-track .chip[data-touching="1"],
+:root[data-palette="wujie"] .word-chip[data-touching="1"],
+:root[data-palette="wujie"] .suggest-row[data-touching="1"],
+:root[data-palette="wujie"] .settings-entry[data-touching="1"],
+:root[data-palette="wujie"] .search-entry[data-touching="1"],
+:root[data-palette="wujie"] .flame-entry[data-touching="1"],
+:root[data-palette="wujie"] .text-btn[data-touching="1"],
+:root[data-palette="wujie"] .theme-card[data-touching="1"] {
+  background: linear-gradient(165deg,
+    color-mix(in srgb, var(--glass-1) calc(18% + var(--press, 0) * 60%), transparent),
+    color-mix(in srgb, var(--glass-2) calc(18% + var(--press, 0) * 60%), transparent));
+}
+:root[data-palette="wujie"] .glass-btn-primary[data-touching="1"],
+:root[data-palette="wujie"] .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost)[data-touching="1"] {
+  background: linear-gradient(165deg,
+    color-mix(in srgb, var(--accent) calc(6% + var(--press, 0) * 16%), transparent),
+    color-mix(in srgb, var(--sky) calc(5% + var(--press, 0) * 12%), transparent));
+}
+:root[data-palette="wujie"] .glass-btn-danger[data-touching="1"],
+:root[data-palette="wujie"] .glass-btn-danger-ghost[data-touching="1"],
+:root[data-palette="wujie"] .btn.danger[data-touching="1"],
+:root[data-palette="wujie"] .btn.danger-ghost[data-touching="1"],
+:root[data-palette="wujie"] .unknown-toggle[data-touching="1"] {
+  background: linear-gradient(165deg,
+    color-mix(in srgb, var(--vermillion) calc(6% + var(--press, 0) * 14%), transparent),
+    color-mix(in srgb, var(--vermillion) calc(3% + var(--press, 0) * 7%), transparent));
+}
+:root[data-palette="wujie"] .switch[data-touching="1"] {
+  background: color-mix(in srgb, var(--glass-1) calc(14% + var(--press, 0) * 46%), transparent);
+}
+/* 显形时轮廓与光晕比填充主题烧得更亮一分——无填充时轮廓即材质 */
+:root[data-palette="wujie"] [data-touching="1"] {
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 0 1px rgba(255, 255, 255, calc(0.18 + var(--press, 0) * 0.55)),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), calc(0.34 + var(--press, 0) * 0.45)),
+    inset 0 -16px 22px -16px rgba(var(--blob-c-rgb), calc(var(--press, 0) * 0.5)),
+    inset 0 0 calc(18px + var(--press, 0) * 22px) color-mix(in srgb, var(--accent) 14%, transparent),
+    0 0 0 calc(var(--press, 0) * 4px) rgba(var(--glow-rgb), calc(var(--press, 0) * 0.15)),
+    0 calc(10px - var(--press, 0) * 6px) calc(26px - var(--press, 0) * 13px) -8px
+      color-mix(in srgb, var(--accent) calc(24% + var(--press, 0) * 22%), transparent);
+}
+:root[data-palette="wujie"] .btn.danger-ghost[data-touching="1"],
+:root[data-palette="wujie"] .btn.danger[data-touching="1"],
+:root[data-palette="wujie"] .unknown-toggle[data-touching="1"] {
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 0 1px rgba(255, 255, 255, calc(0.16 + var(--press, 0) * 0.5)),
+    inset 0 -1px 0 color-mix(in srgb, var(--vermillion) calc(30% + var(--press, 0) * 40%), transparent),
+    inset 0 0 calc(18px + var(--press, 0) * 22px) color-mix(in srgb, var(--vermillion) 18%, transparent),
+    0 0 0 calc(var(--press, 0) * 4px) color-mix(in srgb, var(--vermillion) calc(var(--press, 0) * 15%), transparent),
+    0 calc(10px - var(--press, 0) * 6px) calc(26px - var(--press, 0) * 13px) -8px
+      color-mix(in srgb, var(--vermillion) calc(24% + var(--press, 0) * 22%), transparent);
+}
+/* 键盘/无指针激活时也显形一息（:active 兜底，固定浓度） */
+:root[data-palette="wujie"] .btn:active,
+:root[data-palette="wujie"] .chip:active,
+:root[data-palette="wujie"] .opt:active,
+:root[data-palette="wujie"] .audio-btn:active,
+:root[data-palette="wujie"] .icon-btn:active {
+  background: linear-gradient(165deg,
+    color-mix(in srgb, var(--glass-1) 55%, transparent),
+    color-mix(in srgb, var(--glass-2) 55%, transparent));
+}
+/* 深色：轮廓光在近黑底上更显，静置环保持极淡、靠光晕抬升 */
+:root[data-palette="wujie"][data-theme="dark"] .glass-btn-primary,
+:root[data-palette="wujie"][data-theme="dark"] .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost),
+:root[data-palette="wujie"][data-theme="dark"] .chip.active,
+:root[data-palette="wujie"][data-theme="dark"] .level-btn.active,
+:root[data-palette="wujie"][data-theme="dark"] .nav-btn.active .nav-ico {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.36),
+    0 0 24px -6px rgba(var(--glow-rgb), 0.65);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="wujie"]:not([data-theme="light"]) .glass-btn-primary,
+  :root[data-palette="wujie"]:not([data-theme="light"]) .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost),
+  :root[data-palette="wujie"]:not([data-theme="light"]) .chip.active,
+  :root[data-palette="wujie"]:not([data-theme="light"]) .level-btn.active,
+  :root[data-palette="wujie"]:not([data-theme="light"]) .nav-btn.active .nav-ico {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent),
+      inset 0 1px 0 var(--glass-hi),
+      inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.36),
+      0 0 24px -6px rgba(var(--glow-rgb), 0.65);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-card.origin-pop-in, .modal-card.origin-pop-out,
+  .modal-overlay.backdrop-out,
+  .app.search-screen-in, .app.search-screen-out, .search-form-in {
+    animation: none;
+  }
+  .app, .topbar, .bottomnav, .detail-page, .search-wrap { transition: none; }
+  body.layer-receded-on .app { opacity: 1; }
+  body.layer-receded-on .topbar { transform: none; opacity: 1; }
+  body.layer-receded-on .bottomnav { transform: translate3d(0, 0, 0); opacity: 1; }
+  .detail-page.layer-receded { transform: none; filter: none; opacity: 1; }
+  .search-wrap:focus-within { transform: none; }
+}
