@@ -173,8 +173,8 @@
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.27';
-  var DICT_WORD_COUNT = 36556; // 英汉词典（data/dict.js，ECDICT 裁剪）词条数，与数据文件保持一致
+  var APP_VERSION = '1.28';
+  var DICT_WORD_COUNT = 36976; // 英汉词典（data/dict.js，ECDICT 裁剪 + v1.28 俚语/口语/网络用语扩充）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
   function $(sel, el) { return (el || document).querySelector(sel); }
@@ -1104,20 +1104,17 @@
         done();
         return;
       }
-      if (!force && articleState.mode === 'article') {
-        // 已在显示最近一篇，今天的还没发布：保持原样，不重渲染、不闪烁
-        netInfo.article = '短文用的最近一篇';
-        netInfo.checkedAt = netTime();
-        refreshNetLine();
-        done();
-        return;
-      }
-      // 今天的文件还没发布：往前找最近一篇已发布的
+      // 今天的文件还没发布：往前探最近 7 天（v1.28 修复：即使已有缓存篇
+      // 在显示也要探——补发的旧篇如昨天的短文今早才发布时，探到比缓存
+      // 更新的就换上并更新缓存；探不到保留缓存显示，不闪烁）
+      var showingDate = (!force && articleState.mode === 'article' && articleState.article)
+        ? articleState.date : '';
       var chain = Promise.resolve(null);
       for (var back = 1; back <= 7; back++) {
         (function (d) {
           chain = chain.then(function (found) {
             if (found) return found;
+            if (showingDate && d <= showingDate) return null; // 不比缓存新，不用探
             return fetchArticleForDate(d, false).then(function (aa) { return aa ? { article: aa, date: d } : null; });
           });
         })(addDays(t, -back));
@@ -1128,6 +1125,12 @@
           netInfo.article = '短文用的最近一篇';
           netInfo.checkedAt = netTime();
           renderArticleView();
+          done();
+        } else if (showingDate) {
+          // 探不到更新的：保留缓存篇原样显示，不重渲染、不闪烁
+          netInfo.article = '短文用的最近一篇';
+          netInfo.checkedAt = netTime();
+          refreshNetLine();
           done();
         } else {
           useCached().then(done, done);
@@ -2504,7 +2507,7 @@
       '<p class="legal-text">· 四级精选词库（2607 词）来自开源项目 TypeWords（github.com/zyronon/TypeWords），遵循 GPL-3.0 协议。</p>' +
       '<p class="legal-text">· 六级精选词库（2345 词）来自开源项目 qwerty-learner（github.com/Kaiyiwing/qwerty-learner），遵循 MIT 协议。</p>' +
       '<p class="legal-text">· 四级完整词库（4025 词）与六级完整词库（5278 词）的收词范围按《全国大学英语四、六级考试大纲（2016 年修订版）》附录词表整理，转录数据来自 exam-data/CETVocabulary（github.com/exam-data/CETVocabulary），中文释义主要来自 ECDICT（github.com/skywind3000/ECDICT）。</p>' +
-      '<p class="legal-text">· 英汉词典（' + DICT_WORD_COUNT + ' 词）来自开源英汉词典 ECDICT（github.com/skywind3000/ECDICT），遵循 MIT 协议。</p>' +
+      '<p class="legal-text">· 英汉词典（' + DICT_WORD_COUNT + ' 词）基础词条来自开源英汉词典 ECDICT（github.com/skywind3000/ECDICT），遵循 MIT 协议；其中俚语、口语、网络用语词条的中文释义为本应用整理，词义与语域标注核对参考 Wiktionary 英文俚语条目（en.wiktionary.org），该部分按 CC BY-SA 4.0 共享。</p>' +
       '<p class="legal-text">· 单词考频（卡片上的「考频 N」）来自 exam-data/CETVocabulary（github.com/exam-data/CETVocabulary），按四六级、考研英语、专四专八约 200 套试卷文本统计词频（词形还原口径），数据按 CC BY-NC-SA 4.0 共享；为词级出现次数，义项级次数无可靠开放数据，故不拆分到义项。</p>' +
       '<p class="legal-text">· 单词发音与近义词 / 常用短语 / 单词联想数据来自有道词典在线服务；反义词数据来自 Datamuse（api.datamuse.com，基于 WordNet 词关联）。形近词由本应用用本地词库按拼写相近计算。</p>' +
       '<p class="legal-text">· 安卓应用框架 Capacitor（capacitorjs.com）遵循 MIT 协议。</p></div>' }
@@ -3030,7 +3033,7 @@
     screen = 'learn';
     session.phase = 'self';
     var s = sessionState(w.word);
-    var badges = examBadgesHtml(w.word);
+    var badges = examBadgesHtml(w.word) + registerBadgeHtml(w.tag);
     app.innerHTML =
       learnHeaderHtml(esc(roundTitleLine())) +
       sessionProgressHtml() +
@@ -3292,8 +3295,13 @@
     }
     return out;
   }
+  /* 语域标注徽标（v1.28）：查词词典第 4 字段 tag（俚语/口语/网络用语/非正式） */
+  function registerBadgeHtml(tag) {
+    if (!tag) return '';
+    return '<span class="exam-badge register-badge">' + esc(tag) + '</span>';
+  }
   var POS_MARK_RE = /(^|[；;。\n])\s*(vt|vi|v|n|adj|adv|prep|conj|pron|art|num|int|aux|abbr|a|ad|pl)\.\s*/g;
-  var DROP_SENSE_RE = /\[(网络|人名|计|医|法|经|化|物|生|地|军|体|乐|美|宗|哲|心|语|史|政|农|电|机|建|航|海|矿|冶|纺|食|药|天|气|水|林|牧|渔|商|贸|财|税|保|证|股|期|汇|银|保险)\]/;
+  var DROP_SENSE_RE = /\[(人名|计|医|法|经|化|物|生|地|军|体|乐|美|宗|哲|心|语|史|政|农|电|机|建|航|海|矿|冶|纺|食|药|天|气|水|林|牧|渔|商|贸|财|税|保|证|股|期|汇|银|保险)\]/;
   /* 把释义拆成 [{pos, senses:[义项,...]}]：按词性标记分段，义项按 ； 分隔，
      砍掉网络义/人名/专业领域义项（整组砍空则丢弃该组；全砍空时回退原文首义）。 */
   function parseMeaningGroups(meaning, fallbackPos) {
@@ -3382,23 +3390,62 @@
   }
   /* 释义区 HTML：mode='core' 只给核心释义（按词性分行）；
      mode='full' 给全义项，核心义项逐条加「常考义项」小标注。 */
+  /* 常考标注精确匹配（v1.28）：按词性 + 规范化义项 chunk 精确相等才标
+     「常考义项」，不再子串包含（旧口径假阳性多：短 chunk 出现在核心表
+     任意位置就误标，且不核词性）。规范化：去语域/领域标签与括号说明、
+     去标点空格；词性 a.→adj.、ad.→adv.、vt./vi.→v. 归一。 */
+  function normPosTag(pos) {
+    var p = String(pos || '').trim();
+    if (p === 'a.') return 'adj.';
+    if (p === 'ad.') return 'adv.';
+    if (p === 'vt.' || p === 'vi.') return 'v.';
+    return p;
+  }
+  function normSenseChunk(chunk) {
+    return String(chunk || '')
+      .replace(/^\s*(<[^>]*>|\[[^\]]*\]|（[^）]*）|\([^)]*\))\s*/g, '')
+      .replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '')
+      .replace(/[，。、；：…·\-—\s.,;:!?/]/g, '');
+  }
+  function coreChunkMap(entry) {
+    var map = {};
+    coreSenses(entry).forEach(function (c) {
+      var pos = normPosTag(c.pos);
+      if (!map[pos]) map[pos] = {};
+      String(c.sense).split(/[；;，、,]/).forEach(function (chunk) {
+        var k = normSenseChunk(chunk);
+        if (k) map[pos][k] = 1;
+      });
+    });
+    return map;
+  }
   function meaningHtml(entry, mode) {
     if (!entry || (!entry.meaning && !coreMeaningOf(entry))) return '<span class="muted">正在查词典…</span>';
     if (mode === 'core') {
-      return coreSenses(entry).map(function (c, i) {
+      // 「常考义项」徽标在释义标题处（detailCardHtml），不在第一行行尾误导
+      return coreSenses(entry).map(function (c) {
         return '<div class="sense-row">' + (c.pos ? '<span class="pos">' + esc(c.pos) + '</span> ' : '') +
-          '<b>' + esc(c.sense) + '</b>' + (i === 0 ? '<span class="core-badge">常考义项</span>' : '') + '</div>';
+          '<b>' + esc(c.sense) + '</b></div>';
       }).join('');
     }
     var groups = parseMeaningGroups(entry.meaning, entry.pos);
     if (!groups.length) return '<b>' + esc(entry.meaning).replace(/\n/g, '<br>') + '</b>';
-    var coreText = coreMeaningOf(entry);
+    var hasCore = !!coreMeaningOf(entry);
+    var coreMap = hasCore ? coreChunkMap(entry) : null;
     return groups.map(function (g, gi) {
+      var gpos = normPosTag(g.pos);
       return g.senses.map(function (sense, si) {
         var chunks = String(sense).split(/[，、,]/).map(function (x) { return x.trim(); }).filter(Boolean);
-        var isCore = coreText
-          ? chunks.some(function (ch) { return ch.length >= 2 && coreText.indexOf(ch) !== -1; })
-          : (gi < 2 && si === 0);
+        var isCore;
+        if (coreMap) {
+          var set = coreMap[gpos] || coreMap[''] || {};
+          isCore = chunks.some(function (ch) {
+            var k = normSenseChunk(ch);
+            return !!k && (k.length >= 2 || chunks.length === 1) && !!set[k];
+          });
+        } else {
+          isCore = (gi < 2 && si === 0);
+        }
         return '<div class="sense-row">' + (si === 0 && g.pos ? '<span class="pos">' + esc(g.pos) + '</span> ' : '') +
           '<b>' + esc(sense) + '</b>' + (isCore ? '<span class="core-badge">常考义项</span>' : '') + '</div>';
       }).join('');
@@ -3426,7 +3473,7 @@
     return s.length > 26 ? s.slice(0, 26) + '…' : s;
   }
   function wordChipHtml(word) {
-    var m = shortMeaning(coreMeaningText({ meaning: localMeaningOf(word) }));
+    var m = shortMeaning(coreMeaningText({ word: word, meaning: localMeaningOf(word) }));
     return '<button class="word-chip" type="button" data-open-word="' + esc(word) + '">' + esc(word) +
       (m ? '<span class="chip-meaning">' + esc(m) + '</span>' : '') + '</button>';
   }
@@ -3528,7 +3575,7 @@
         '<button class="audio-btn" type="button" data-audio-accent="2">▶ 美式</button>' +
         '<button class="audio-btn" type="button" data-audio-accent="1">▶ 英式</button>' +
       '</div>' +
-      modSecHtml('', '释义',
+      modSecHtml('', mode === 'core' ? '释义<span class="core-badge">常考义项</span>' : '释义',
         '<div data-detail-meaning>' + meaningHtml(w, mode === 'core' ? 'core' : 'full') + '</div>', 0) +
       modSecHtml('', '例句',
         w.example
@@ -3651,13 +3698,13 @@
     var bankEntry = findWordEntry(w);
     if (bankEntry) return bankEntry;
     var d = dictExact(w);
-    if (d) return { word: w, phonetic: d[1] || '', pos: '', meaning: d[2] || '', example: '', example_cn: '' };
+    if (d) return { word: w, phonetic: d[1] || '', pos: '', meaning: d[2] || '', example: '', example_cn: '', tag: d[3] || '' };
     var cands = lemmaCandidates(w);
     for (var i = 1; i < cands.length; i++) {
       var b2 = findWordEntry(cands[i]);
       if (b2) return { word: w, phonetic: b2.phonetic || '', pos: b2.pos || '', meaning: b2.meaning || '', example: b2.example || '', example_cn: b2.example_cn || '' };
       var d2 = dictExact(cands[i]);
-      if (d2) return { word: w, phonetic: d2[1] || '', pos: '', meaning: d2[2] || '', example: '', example_cn: '' };
+      if (d2) return { word: w, phonetic: d2[1] || '', pos: '', meaning: d2[2] || '', example: '', example_cn: '', tag: d2[3] || '' };
     }
     return { word: w, phonetic: '', pos: '', meaning: '', example: '', example_cn: '' };
   }
@@ -4273,8 +4320,8 @@
   }
 
   /* ---------- 英汉词典（查词，v1.16） ----------
-     数据 data/dict.js：开源英汉词典 ECDICT（MIT）裁剪的 36556 词，
-     条目为 [单词, 音标, 中文释义] 并按字母序排列。首次打开查词页才懒加载，
+     数据 data/dict.js：开源英汉词典 ECDICT（MIT）裁剪 + v1.28 俚语/口语/
+     网络用语扩充的 36976 词，条目为 [单词, 音标, 中文释义, 语域标注?] 并按字母序排列。首次打开查词页才懒加载，
      不拖慢启动；英文前缀搜索走二分查找，包含/中文搜索线性扫描，均即时返回。
      词典只用于查词，不参与背词/刷题/进度，四个背诵词库不受影响。 */
   var dictEntries = null; // 加载完成后的条目数组
@@ -4362,9 +4409,9 @@
           wordHtml = esc(e[0].slice(0, at)) + '<span class="match">' + esc(e[0].slice(at, at + q.length)) + '</span>' + esc(e[0].slice(at + q.length));
         }
         return '<button class="suggest-row dict-row" type="button" data-word="' + esc(e[0]) + '" style="--d:' + Math.min(i, 14) + '">' +
-          '<span class="suggest-word">' + wordHtml + '</span>' + examBadgesHtml(e[0]) +
+          '<span class="suggest-word">' + wordHtml + '</span>' + examBadgesHtml(e[0]) + registerBadgeHtml(e[3]) +
           '<span class="suggest-ph">' + esc(e[1] || '') + '</span>' +
-          '<span class="suggest-meaning">' + esc(shortMeaning(coreMeaningText({ meaning: e[2] }))) + '</span></button>';
+          '<span class="suggest-meaning">' + esc(shortMeaning(coreMeaningText({ word: e[0], meaning: e[2] }))) + '</span></button>';
       }).join('') + '</div>';
   }
   function bindDictRows() {
@@ -4424,7 +4471,7 @@
       '<input type="search" id="dict-search" aria-label="查单词" placeholder="输入英文单词或中文释义…" value="' +
       esc(dictQuery) + '" autocomplete="off"></div>' +
       '<button class="btn ghost search-cancel" id="btn-dict-back" type="button">取消</button></div>' +
-      '<p class="subtitle">开源英汉词典 ECDICT 收录 ' + DICT_WORD_COUNT + ' 词，输入时实时联想，点单词看详情，离线可用。</p>' +
+      '<p class="subtitle">英汉词典收录 ' + DICT_WORD_COUNT + ' 词，含俚语、口语与网络用语，输入时实时联想，点单词看详情，离线可用。</p>' +
       '<div id="dict-results">' + dictResultsHtml() + '</div>';
     document.getElementById('btn-dict-back').addEventListener('click', cancelSearch);
     var input = document.getElementById('dict-search');

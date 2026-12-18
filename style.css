@@ -3051,3 +3051,69 @@ body.layer-receded-on .bottomnav { transform: translate3d(0, 0, 0) scale(0.985);
   .detail-page.layer-receded { transform: none; filter: none; opacity: 1; }
   .search-wrap:focus-within { transform: none; }
 }
+
+/* ---------- v1.28 详情页按钮对齐 + 语域徽标 ----------
+   根因：.unknown-toggle 基础规则带 position:absolute; top:12px; right:12px
+   （旧右上角小胶囊），详情页底部版后来只改了 position:relative/static，
+   top/right 未重置，relative 定位继承偏移，改判小钮下移 12px、左移 12px，
+   与「下一个」底部不对齐且压卡片内容。v1.28 彻底重置偏移，并按自评页
+   「认识/不认识」标准统一贴底行几何：同高 54px、同底（安全区+16px）、
+   间距 10px、左右各 16px；内容底部内边距 104px+ 不被压住。 */
+.detail-actions {
+  align-items: stretch;
+  gap: 10px;
+}
+.detail-actions .unknown-toggle-bottom {
+  position: relative;
+  top: auto;
+  right: auto;
+  left: auto;
+  bottom: auto;
+  flex: 0 0 auto;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  margin: 0;
+  box-sizing: border-box;
+}
+.detail-actions .btn.detail-next {
+  position: relative;
+  top: auto;
+  right: auto;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  margin: 0;
+  box-sizing: border-box;
+}
+/* 全 app 贴底行同口径复核：自评认识/不认识、下一组与详情行同高同底 */
+body.in-learn .learn-actions,
+.summary-actions {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  gap: 10px;
+}
+.learn-actions .btn,
+.summary-actions .btn {
+  min-height: 54px;
+  box-sizing: border-box;
+}
+body.in-learn .app {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 104px);
+}
+.summary-screen { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 104px); }
+/* 弹窗按钮行：等宽等高同基线 */
+.modal-card .btn-row { align-items: stretch; }
+.modal-card .btn-row .btn {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 48px; box-sizing: border-box;
+}
+/* 语域标注徽标（俚语/口语/网络用语/非正式） */
+.register-badge {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+.suggest-row .register-badge { flex: none; }
