@@ -3188,3 +3188,211 @@ body.parallax-right .page-aurora { transform: translate3d(10px, 0, 0) scale(1.02
   .wheel-wrap.wheel-active, .wheel-wrap.wheel-residual { transform: none; filter: none; }
   body.parallax-left .page-aurora, body.parallax-right .page-aurora { transform: none; }
 }
+
+/* ---------- v1.30 局部延展 + 无界玻璃仿视频 + 流畅度/完整度 ----------
+   空间版 v56 同步（用户：优化动画流畅度与完整度、无界玻璃仿视频、
+   按钮拖拽太生硬、被拖拽部分像弹力球被揪起一部分随手变形）。
+   只动呈现与交互层，背词逻辑/释义/进度存储/今日短文零改动。
+   原则：形变在局部隆起体、本体只呼吸远端锚定；逐帧只走
+   transform/opacity，去逐帧 filter 与动画阴影模糊；常驻动画在
+   弹窗/开屏期间暂停；长列表级联封顶。 */
+/* 局部隆起体：100px 单位椭圆由引擎缩放，拉出越长越细；
+   径向渐变软边代替 blur filter，跟手只花一次合成变换。 */
+.liquid-bulge {
+  position: fixed; left: 0; top: 0; width: 100px; height: 100px;
+  border-radius: 50%; pointer-events: none; z-index: 90; opacity: 0;
+  will-change: transform, opacity;
+  background:
+    radial-gradient(56% 56% at 34% 27%, color-mix(in srgb, var(--glass-hi) 88%, transparent), transparent 62%),
+    radial-gradient(92% 92% at 50% 56%, rgba(var(--glass-tint-light-rgb), 0.5), transparent 72%),
+    radial-gradient(closest-side, color-mix(in srgb, var(--glass-1) 80%, transparent), color-mix(in srgb, var(--glass-2) 52%, transparent) 78%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 0 1px color-mix(in srgb, var(--glass-hi) 55%, transparent),
+    inset 0 -12px 20px -12px rgba(var(--blob-c-rgb), 0.55),
+    0 12px 28px -10px rgba(var(--glow-rgb), 0.45);
+}
+.liquid-bulge-accent {
+  background:
+    radial-gradient(56% 56% at 34% 27%, rgba(255,255,255,0.9), transparent 62%),
+    radial-gradient(92% 92% at 50% 56%, rgba(var(--blob-b-rgb), 0.55), transparent 74%),
+    radial-gradient(closest-side, color-mix(in srgb, var(--accent) 58%, transparent), color-mix(in srgb, var(--sky) 34%, transparent) 78%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.8),
+    inset 0 0 0 1px rgba(255,255,255,0.45),
+    inset 0 -12px 20px -12px rgba(var(--blob-c-rgb), 0.6),
+    0 12px 30px -10px rgba(var(--glow-rgb), 0.6);
+}
+.liquid-bulge-danger {
+  background:
+    radial-gradient(56% 56% at 34% 27%, rgba(255,255,255,0.85), transparent 62%),
+    radial-gradient(92% 92% at 50% 56%, color-mix(in srgb, var(--vermillion) 42%, transparent), transparent 74%),
+    radial-gradient(closest-side, color-mix(in srgb, var(--vermillion) 46%, transparent), color-mix(in srgb, var(--vermillion) 22%, transparent) 78%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.75),
+    inset 0 0 0 1px color-mix(in srgb, var(--vermillion) 45%, transparent),
+    inset 0 -12px 20px -12px color-mix(in srgb, var(--vermillion) 55%, transparent),
+    0 12px 28px -10px color-mix(in srgb, var(--vermillion) 50%, transparent);
+}
+.liquid-bulge-ok {
+  background:
+    radial-gradient(56% 56% at 34% 27%, rgba(255,255,255,0.88), transparent 62%),
+    radial-gradient(92% 92% at 50% 56%, color-mix(in srgb, var(--ok) 42%, transparent), transparent 74%),
+    radial-gradient(closest-side, color-mix(in srgb, var(--ok) 52%, transparent), color-mix(in srgb, var(--ok) 26%, transparent) 78%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.8),
+    inset 0 0 0 1px color-mix(in srgb, var(--ok) 45%, transparent),
+    0 12px 28px -10px color-mix(in srgb, var(--ok) 50%, transparent);
+}
+/* 触摸光去逐帧 filter：光晕层承载亮度，轮廓阴影固定模糊半径 */
+[data-touching="1"] { filter: none; }
+.btn[data-touching="1"], .chip[data-touching="1"], .opt[data-touching="1"],
+.unknown-toggle[data-touching="1"], .switch[data-touching="1"],
+.nav-btn .nav-ico[data-touching="1"], .level-btn[data-touching="1"] {
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset calc(var(--nx, 0) * -12px) calc(var(--ny, 0) * -12px) 22px -12px rgba(var(--glow-rgb), 0.45),
+    inset 0 0 0 1px rgba(255,255,255, calc(var(--press, 0) * 0.5)),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), calc(0.3 + var(--press, 0) * 0.4)),
+    0 10px 24px -10px rgba(var(--glow-rgb), 0.45);
+  filter: none;
+}
+/* 模糊面积/半径收敛：底栏浮岛、顶部横幅、边缘渐隐 */
+.bottomnav { -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); }
+#app-toast { -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6); }
+.edge-fade-top, .edge-fade-bottom { -webkit-backdrop-filter: blur(6px) saturate(1.4); backdrop-filter: blur(6px) saturate(1.4); }
+/* 常驻动画降级：弹窗/开屏期间非关键无限动画暂停 */
+body:has(.modal-overlay) .page-aurora, body:has(.splash) .page-aurora,
+body:has(.modal-overlay) .progress-bar, body:has(.splash) .progress-bar {
+  animation-play-state: paused;
+}
+/* 火苗等级列表：只有当前等级的火在烧（CSS 侧以 current 行区分） */
+.flame-level-row:not(.current) .flame-body,
+.flame-level-row:not(.current) .flame-halo,
+.flame-level-row:not(.current) .flame-ember { animation-play-state: paused; }
+/* 过渡收敛与补齐：选项判定、选中轮廓、开关、滚轮带 */
+.opt { transition: background-color 0.25s ease, border-color 0.25s ease, color 0.2s ease, opacity 0.25s ease; }
+.seg-track .chip, .nav-btn .nav-ico, .unknown-toggle {
+  transition: color 0.2s ease, box-shadow 0.26s var(--ease-fluid);
+}
+.switch { transition: background-color 0.3s ease; }
+.wheel-wrap.wheel-active, .wheel-wrap.wheel-residual { filter: none; }
+/* 级联上限：长列表只让前几行入场，其余直接就位 */
+.summary-row { animation-delay: calc(min(var(--d, 0), 7) * 45ms); }
+.suggest-row:nth-child(n + 14), .word-row:nth-child(n + 10) { animation: none; }
+/* 完整度新过渡：徽标弹入、小结退场、子页面方向、淡入 */
+@keyframes badge-in {
+  0% { opacity: 0; transform: scale(0.7); }
+  60% { opacity: 1; transform: scale(1.08); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.badge-in { display: inline-flex; animation: badge-in 0.34s var(--ease-spring-soft) 90ms backwards; }
+@keyframes summary-out {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(-42px); }
+}
+.summary-out { pointer-events: none; animation: summary-out 0.2s cubic-bezier(0.5, 0, 0.75, 0) both; }
+@keyframes nav-push-in {
+  from { opacity: 0.35; transform: translateX(46px) scale(0.99); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+.nav-push-in { animation: nav-push-in 0.34s var(--ease-fluid) backwards; }
+@keyframes nav-pop-in {
+  from { opacity: 0.35; transform: translateX(-36px) scale(0.992); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+.nav-pop-in { animation: nav-pop-in 0.32s var(--ease-fluid) backwards; }
+@keyframes fade-in-v130 { from { opacity: 0; } to { opacity: 1; } }
+.fade-in { animation: fade-in-v130 0.3s ease backwards; }
+/* 无界玻璃强化（仿视频：静置无填充、极淡轮廓、主次光晕层级、
+   选中中心扩散核心更亮、触摸单层平涂随 --press） */
+:root[data-palette="wujie"] .btn.secondary,
+:root[data-palette="wujie"] .chip,
+:root[data-palette="wujie"] .opt {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dim) 16%, transparent),
+    inset 0 1px 0 var(--glass-hi);
+}
+:root[data-palette="wujie"] .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost) {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 52%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.36),
+    0 0 26px -6px rgba(var(--glow-rgb), 0.62);
+}
+:root[data-palette="wujie"] .btn.danger-ghost {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--vermillion) 40%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 20px -8px color-mix(in srgb, var(--vermillion) 52%, transparent);
+}
+:root[data-palette="wujie"] .chip.active,
+:root[data-palette="wujie"] .level-btn.active,
+:root[data-palette="wujie"] .seg-track .chip.active,
+:root[data-palette="wujie"] .nav-btn.active .nav-ico {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 54%, transparent),
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 rgba(var(--blob-c-rgb), 0.38),
+    0 0 22px -5px rgba(var(--glow-rgb), 0.65);
+}
+:root[data-palette="wujie"] .btn[data-touching="1"],
+:root[data-palette="wujie"] .chip[data-touching="1"],
+:root[data-palette="wujie"] .opt[data-touching="1"],
+:root[data-palette="wujie"] .btn:active,
+:root[data-palette="wujie"] .chip:active,
+:root[data-palette="wujie"] .opt:active {
+  background: color-mix(in srgb, var(--glass-1) calc(var(--press, 0) * 66%), transparent);
+}
+:root[data-palette="wujie"] .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost)[data-touching="1"] {
+  background: color-mix(in srgb, var(--accent) calc(var(--press, 0) * 15%), transparent);
+}
+:root[data-palette="wujie"] .btn.danger[data-touching="1"],
+:root[data-palette="wujie"] .btn.danger-ghost[data-touching="1"],
+:root[data-palette="wujie"] .unknown-toggle[data-touching="1"] {
+  background: color-mix(in srgb, var(--vermillion) calc(var(--press, 0) * 13%), transparent);
+}
+/* 无界隆起：清玻璃——更透、轮廓更亮，静置不存在 */
+:root[data-palette="wujie"] .liquid-bulge {
+  background:
+    radial-gradient(56% 56% at 34% 27%, color-mix(in srgb, var(--glass-hi) 92%, transparent), transparent 62%),
+    radial-gradient(92% 92% at 50% 56%, rgba(var(--blob-c-rgb), 0.34), transparent 74%),
+    radial-gradient(closest-side, color-mix(in srgb, var(--glass-1) 62%, transparent), color-mix(in srgb, var(--glass-2) 38%, transparent) 78%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent),
+    inset 0 -12px 20px -12px rgba(var(--blob-c-rgb), 0.6),
+    0 12px 30px -10px rgba(var(--glow-rgb), 0.55);
+}
+:root[data-palette="wujie"] .liquid-bulge-accent {
+  background:
+    radial-gradient(56% 56% at 34% 27%, rgba(255,255,255,0.92), transparent 62%),
+    radial-gradient(92% 92% at 50% 56%, rgba(var(--blob-b-rgb), 0.42), transparent 74%),
+    radial-gradient(closest-side, color-mix(in srgb, var(--accent) 34%, transparent), color-mix(in srgb, var(--sky) 18%, transparent) 78%, transparent);
+}
+:root[data-palette="wujie"] .detail-page {
+  background: linear-gradient(170deg,
+    color-mix(in srgb, var(--surface) 88%, transparent),
+    color-mix(in srgb, var(--bg) 90%, transparent));
+}
+:root[data-palette="wujie"][data-theme="dark"] .btn.secondary,
+:root[data-palette="wujie"][data-theme="dark"] .chip,
+:root[data-palette="wujie"][data-theme="dark"] .opt {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dim) 24%, transparent),
+    inset 0 1px 0 var(--glass-hi);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="wujie"]:not([data-theme="light"]) .btn.secondary,
+  :root[data-palette="wujie"]:not([data-theme="light"]) .chip,
+  :root[data-palette="wujie"]:not([data-theme="light"]) .opt {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--dim) 24%, transparent),
+      inset 0 1px 0 var(--glass-hi);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .liquid-bulge { display: none; }
+  .badge-in, .summary-out, .nav-push-in, .nav-pop-in, .fade-in { animation: none; }
+  .opt, .seg-track .chip, .nav-btn .nav-ico, .unknown-toggle, .switch { transition: none; }
+}
