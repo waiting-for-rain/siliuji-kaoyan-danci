@@ -153,7 +153,7 @@
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.25';
+  var APP_VERSION = '1.26';
   var DICT_WORD_COUNT = 36556; // 英汉词典（data/dict.js，ECDICT 裁剪）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -346,13 +346,20 @@
     if (!t) {
       t = document.createElement('div');
       t.id = 'app-toast';
-      t.style.cssText = 'position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:#16283a;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:99;box-shadow:0 2px 10px rgba(0,0,0,.25);max-width:88vw;text-align:center;';
+      t.style.cssText = 'position:fixed;left:50%;bottom:76px;transform:translate(-50%,10px) scale(.96);opacity:0;transition:transform .42s cubic-bezier(.34,1.45,.64,1),opacity .3s ease;background:rgba(22,40,58,.92);backdrop-filter:blur(12px) saturate(1.5);-webkit-backdrop-filter:blur(12px) saturate(1.5);border:1px solid rgba(255,255,255,.22);color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:99;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 28px rgba(0,0,0,.28);max-width:88vw;text-align:center;';
       document.body.appendChild(t);
     }
     t.textContent = msg;
     t.style.display = 'block';
+    void t.offsetWidth;
+    t.style.opacity = '1';
+    t.style.transform = 'translate(-50%,0) scale(1)';
     clearTimeout(t._timer);
-    t._timer = setTimeout(function () { t.style.display = 'none'; }, 3500);
+    t._timer = setTimeout(function () {
+      t.style.opacity = '0';
+      t.style.transform = 'translate(-50%,8px) scale(.97)';
+      setTimeout(function () { t.style.display = 'none'; }, 320);
+    }, 3500);
   }
 
   function fnv1a(str) {
@@ -1680,7 +1687,7 @@
       el.classList.remove('page-enter-full');
       el.classList.remove('page-slide-left');
       el.classList.remove('page-slide-right');
-    }, 450);
+    }, 680);
   }
   /* 底栏四栏顺序：点到更靠右的栏页面向左滚（'left'），
      点到更靠左的栏页面向右滚回来（'right'），同栏/未知返回 null（走普通转场）。 */
@@ -1743,8 +1750,16 @@
   function applyPalette() {
     document.documentElement.setAttribute('data-palette', currentPalette);
   }
+  var themeAnimTimer = null;
+  function markThemeAnim() {
+    var root = document.documentElement;
+    root.classList.add('theme-anim');
+    if (themeAnimTimer) clearTimeout(themeAnimTimer);
+    themeAnimTimer = setTimeout(function () { root.classList.remove('theme-anim'); }, 560);
+  }
   function selectPalette(id) {
     if (!isPaletteId(id)) return;
+    markThemeAnim();
     currentPalette = id;
     applyPalette();
     try { window.localStorage.setItem(PALETTE_KEY, id); } catch (e) {}
@@ -1986,13 +2001,13 @@
     if (screen === 'learn' || screen === 'learn-detail' || screen === 'learn-summary') { openExitDialog('learn'); return; }
     if (screen === 'quiz') { openExitDialog('quiz'); return; }
     if (screen === 'settings-legal') { renderSettings(); return; }
-    if (screen === 'settings') { showView('me'); return; }
-    if (screen === 'flame-levels') { showView('me'); return; }
+    if (screen === 'settings') { showView('me', false, 'right'); return; }
+    if (screen === 'flame-levels') { showView('me', false, 'right'); return; }
     if (screen === 'bank-list') { backToBankCats(); return; }
     if (screen === 'dict') { backFromDict(); return; }
     if (screen === 'learn-done' || screen === 'learn-empty' || screen === 'quiz-result') { showView('today'); return; }
     if (screen === 'quiz-empty') { showView('quiz'); return; }
-    if (currentView !== 'today') { showView('today'); return; }
+    if (currentView !== 'today') { showView('today', false, 'right'); return; }
     exitApp();
   }
   function initBackButton() {
@@ -2101,6 +2116,7 @@
     if (lb) lb.textContent = eff === 'dark' ? '☾' : '☀';
   }
   function toggleTheme() {
+    markThemeAnim();
     var next = effectiveTheme() === 'dark' ? 'light' : 'dark';
     lsThemeSet(next);
     applyTheme();
@@ -3062,10 +3078,10 @@
     stopAudio();
     screen = 'learn-summary';
     session.phase = 'summary';
-    var rows = session.round.map(function (it) {
+    var rows = session.round.map(function (it, ri) {
       var s = sessionState(it.w.word);
       var red = s.everUnknown && hasPendingRepeat(it.w.word);
-      return '<div class="word-row summary-row' + (red ? ' summary-unknown' : '') + '">' +
+      return '<div class="word-row summary-row' + (red ? ' summary-unknown' : '') + '" style="--d:' + ri + '">' +
         '<div class="row-top"><span class="w">' + esc(it.w.word) +
         (red ? ' <span class="kind-badge kind-unknown">曾不认识 · 还会再现</span>' : '') +
         (s.judgment === 'easy' ? ' <span class="kind-badge kind-known">太简单</span>' : '') +
@@ -4401,7 +4417,7 @@
     }
   }
   function liqSpring(st, key, vkey, target, dt, zeta) {
-    var k = 330;
+    var k = 360;
     var c = 2 * zeta * Math.sqrt(k);
     var a = -k * (st[key] - target) - c * st[vkey];
     st[vkey] += a * dt;
@@ -4416,12 +4432,12 @@
     states.forEach(function (st) {
       var dt = Math.min(0.033, Math.max(0.001, (now - st.last) / 1000));
       st.last = now;
-      var zeta = st.released ? 0.48 : 0.74;
+      var zeta = st.released ? 0.5 : 0.8;
       // 按压深度：按住越久越深，压力大加深；松开衰减
       if (!st.released) {
         var hold = Math.min(1, (now - st.downAt) / 550);
         var target = Math.min(1, 0.45 + hold * 0.45 + st.pressure * 0.35);
-        st.press += (target - st.press) * Math.min(1, dt * 14);
+        st.press += (target - st.press) * Math.min(1, dt * 18);
       } else {
         st.press += (0 - st.press) * Math.min(1, dt * 10);
         st.fade += (0 - st.fade) * Math.min(1, dt * 10);
@@ -4537,7 +4553,7 @@
     var now = liqNow();
     var dtm = Math.max(1, now - st.lastMoveAt);
     var speed = Math.sqrt(Math.pow(x - st.lastX, 2) + Math.pow(y - st.lastY, 2)) / dtm; // px/ms
-    st.drag = Math.min(0.035, speed * 0.02);
+    st.drag = Math.min(0.04, speed * 0.024);
     st.lastX = x; st.lastY = y; st.lastMoveAt = now;
     liqUpdatePoint(st, x, y, pressure);
     liqWrite(st); // 每帧/每次移动直写，高光中心实时等于触点

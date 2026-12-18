@@ -2050,3 +2050,264 @@ button:active, [role="button"]:active,
   .bank-cat-card, .nav-btn .nav-ico, .switch .switch-knob { transition: none; }
   [data-touching="1"] { filter: none; }
 }
+
+/* ---------- v1.26 UI 动画与效果细化（参考 ColorOS 17 生态交互） ----------
+   在 ColorOS 16 光场翻新 + v1.25 液体玻璃按钮基础上逐处细化：
+   液体玻璃、触点光跟随、弹性形变回弹、光晕扩散、元素入场与
+   页面转场的流体感。全部 transform/opacity 合成动画，blur 不新增；
+   reduced-motion 全关。背词逻辑/判定/存储零改动。 */
+/* 光场背景缓慢流动：光晕像液体一样缓缓漂移呼吸（固定层 transform） */
+.page-aurora { animation: aurora-drift 28s ease-in-out infinite alternate; will-change: transform, opacity; }
+@keyframes aurora-drift {
+  from { transform: translate3d(-1.2%, -0.8%, 0) scale(1.02); opacity: 0.92; }
+  50% { opacity: 1; }
+  to { transform: translate3d(1.2%, 0.8%, 0) scale(1.05); opacity: 0.95; }
+}
+/* 页面元素入场错落：直接子元素依次淡入上浮（stagger 26ms 步进，
+   上限 8 个，之后同拍落定，避免长列表拖尾） */
+.app.page-enter > *:nth-child(2), .app.page-enter-full > *:nth-child(2) { animation-delay: 26ms; }
+.app.page-enter > *:nth-child(3), .app.page-enter-full > *:nth-child(3) { animation-delay: 52ms; }
+.app.page-enter > *:nth-child(4), .app.page-enter-full > *:nth-child(4) { animation-delay: 78ms; }
+.app.page-enter > *:nth-child(5), .app.page-enter-full > *:nth-child(5) { animation-delay: 104ms; }
+.app.page-enter > *:nth-child(6), .app.page-enter-full > *:nth-child(6) { animation-delay: 130ms; }
+.app.page-enter > *:nth-child(7), .app.page-enter-full > *:nth-child(7) { animation-delay: 156ms; }
+.app.page-enter > *:nth-child(n+8):nth-child(-n+16),
+.app.page-enter-full > *:nth-child(n+8):nth-child(-n+16) { animation-delay: 182ms; }
+.app.page-enter > *:nth-child(-n+16) { animation-duration: 0.42s; animation-timing-function: cubic-bezier(0.22, 0.9, 0.3, 1); }
+.app.page-enter-full > *:nth-child(-n+16) { animation-duration: 0.46s; animation-timing-function: cubic-bezier(0.22, 0.9, 0.3, 1); }
+@keyframes page-enter {
+  from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.992); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes page-enter-full {
+  from { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.99); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+/* 底栏横滑：方向位移 + 轻微缩放与错落，流体推页感 */
+@keyframes page-slide-left {
+  from { opacity: 0; transform: translate3d(56px, 0, 0) scale(0.994); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes page-slide-right {
+  from { opacity: 0; transform: translate3d(-56px, 0, 0) scale(0.994); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.app.page-slide-left > *:nth-child(-n+16),
+.app.page-slide-right > *:nth-child(-n+16) {
+  animation-duration: 0.44s;
+  animation-timing-function: cubic-bezier(0.24, 0.92, 0.32, 1);
+}
+.app.page-slide-left > *:nth-child(2), .app.page-slide-right > *:nth-child(2) { animation-delay: 20ms; }
+.app.page-slide-left > *:nth-child(3), .app.page-slide-right > *:nth-child(3) { animation-delay: 40ms; }
+.app.page-slide-left > *:nth-child(4), .app.page-slide-right > *:nth-child(4) { animation-delay: 60ms; }
+.app.page-slide-left > *:nth-child(n+5):nth-child(-n+16),
+.app.page-slide-right > *:nth-child(n+5):nth-child(-n+16) { animation-delay: 80ms; }
+/* 背词卡片切换：自右侧流体滑入（下一个词方向感）+ 轻微缩放落定 */
+@keyframes card-soft-in {
+  from { opacity: 0; transform: translate3d(26px, 6px, 0) scale(0.985); }
+  60% { opacity: 1; }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.card-soft-in { animation: card-soft-in 0.42s cubic-bezier(0.24, 0.92, 0.32, 1) both; }
+/* 单词本体入场：字距收拢 + 上浮，细节感 */
+.flashcard .word, .detail-word { animation: word-in 0.5s cubic-bezier(0.22, 0.9, 0.3, 1) backwards; }
+@keyframes word-in {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); letter-spacing: 0.14em; }
+  to { opacity: 1; transform: translate3d(0, 0, 0); letter-spacing: 0.5px; }
+}
+.flashcard .phonetic, .detail-ph { animation: reveal-soft 0.4s ease-out 70ms backwards; }
+.kind-row .kind-badge, .exam-badge { animation: badge-pop 0.38s cubic-bezier(0.34, 1.5, 0.64, 1) backwards; }
+.kind-row .kind-badge:nth-child(2), .exam-badge:nth-child(2) { animation-delay: 45ms; }
+.kind-row .kind-badge:nth-child(3), .exam-badge:nth-child(3) { animation-delay: 90ms; }
+@keyframes badge-pop {
+  from { opacity: 0; transform: translate3d(0, 5px, 0) scale(0.82); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+/* 提示逐级展开：自上而下揭开（clip-path + 上浮 + 轻模糊感靠透明度） */
+.hint-step {
+  transform-origin: 50% 0;
+  animation: hint-in 0.46s cubic-bezier(0.24, 0.92, 0.32, 1) both;
+}
+@keyframes hint-in {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.985); clip-path: inset(0 0 72% 0 round 16px); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); clip-path: inset(0 0 0 0 round 16px); }
+}
+.hint-step-label { animation: badge-pop 0.4s cubic-bezier(0.34, 1.5, 0.64, 1) 60ms backwards; }
+/* 进度条：弹性增长 + 表面流光扫过（ColorOS 光泽） */
+.bar-fill, .quiz-progress-fill {
+  position: relative;
+  transition: transform 0.6s cubic-bezier(0.24, 0.92, 0.32, 1);
+}
+.bar-fill::after, .quiz-progress-fill::after {
+  content: "";
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,0.45) 50%, transparent 70%);
+  transform: translateX(-110%);
+  animation: bar-gloss 2.8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes bar-gloss {
+  0%, 55% { transform: translateX(-110%); }
+  85%, 100% { transform: translateX(110%); }
+}
+.bar-track { box-shadow: inset 0 1px 3px rgba(31, 35, 41, 0.08), inset 0 -1px 0 var(--glass-hi); }
+/* 数字入场轻弹（tabular 等宽不跳位） */
+.sp-count b, .trio-item .num, .result-big {
+  display: inline-block;
+  animation: num-pop 0.45s cubic-bezier(0.34, 1.45, 0.64, 1) backwards;
+}
+@keyframes num-pop {
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.9); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+/* 7 天柱状图：自底生长 + 逐柱错落 */
+.bars .bar { transform-origin: 50% 100%; animation: bar-grow 0.55s cubic-bezier(0.24, 0.92, 0.32, 1) backwards; }
+.bars .bar-wrap:nth-child(2) .bar { animation-delay: 40ms; }
+.bars .bar-wrap:nth-child(3) .bar { animation-delay: 80ms; }
+.bars .bar-wrap:nth-child(4) .bar { animation-delay: 120ms; }
+.bars .bar-wrap:nth-child(5) .bar { animation-delay: 160ms; }
+.bars .bar-wrap:nth-child(6) .bar { animation-delay: 200ms; }
+.bars .bar-wrap:nth-child(7) .bar { animation-delay: 240ms; }
+@keyframes bar-grow { from { transform: scaleY(0.08); opacity: 0.4; } to { transform: scaleY(1); opacity: 1; } }
+.bars .bar { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 82%, #ffffff), var(--accent)); border-radius: 6px 6px 3px 3px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.55), 0 4px 10px color-mix(in srgb, var(--accent) 24%, transparent); }
+/* 组间小结：逐行错落入场，红标弹入提醒 */
+.summary-row { animation: suggest-in 0.42s cubic-bezier(0.24, 0.92, 0.32, 1) backwards; animation-delay: calc(var(--d, 0) * 45ms); }
+.summary-row.summary-unknown .kind-unknown { animation: badge-pop 0.42s cubic-bezier(0.34, 1.6, 0.64, 1) calc(160ms + var(--d, 0) * 45ms) backwards; }
+.summary-actions { animation: summary-actions-in 0.5s cubic-bezier(0.24, 0.92, 0.32, 1) 180ms backwards; }
+@keyframes summary-actions-in {
+  from { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+/* 刷题选项判定反馈：答对轻弹发光，答错轻摇（克制） */
+.opt.correct { animation: opt-correct 0.45s cubic-bezier(0.34, 1.5, 0.64, 1) both; box-shadow: inset 0 1px 0 var(--glass-hi), 0 8px 22px color-mix(in srgb, var(--good) 26%, transparent); }
+@keyframes opt-correct {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.025); }
+  100% { transform: scale(1); }
+}
+.opt.wrong { animation: opt-wrong 0.4s ease-in-out both; }
+@keyframes opt-wrong {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-4px, 0, 0); }
+  55% { transform: translate3d(4px, 0, 0); }
+  80% { transform: translate3d(-2px, 0, 0); }
+}
+/* 底栏选中胶囊弹入 + 图标微升；打卡火苗轻摇 */
+.nav-btn.active .nav-ico { animation: nav-pop 0.48s cubic-bezier(0.34, 1.55, 0.64, 1) both; }
+@keyframes nav-pop {
+  from { transform: translate3d(0, 3px, 0) scale(0.88); }
+  to { transform: translate3d(0, 0, 0) scale(1); }
+}
+.streak-pill .flame { display: inline-block; transform-origin: 50% 88%; animation: flame-flicker 1.9s ease-in-out infinite; }
+/* 搜索：聚焦光环扩散 + 图标亮起放大；联想行更细的错落 */
+.search-wrap:focus-within .search-icon, .search-entry:active .search-icon {
+  color: var(--accent);
+  transform: translateY(-50%) scale(1.14);
+}
+.search-icon { transition: color 0.25s ease, transform 0.3s cubic-bezier(0.34, 1.5, 0.64, 1); }
+.search-entry .search-icon { transform: none; }
+.search-entry:active .search-icon { transform: scale(1.14); }
+input[type="search"] { transition: box-shadow 0.35s cubic-bezier(0.24, 0.92, 0.32, 1), background 0.3s ease; }
+.suggest-row { animation-duration: 0.38s; animation-delay: calc(var(--d, 0) * 22ms); }
+@keyframes suggest-in {
+  from { opacity: 0; transform: translate3d(0, 9px, 0) scale(0.992); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+/* 滚轮：选中档放大落定、邻档渐隐，选中带光晕呼吸 */
+.wheel-item { transition: color 0.22s ease, transform 0.3s cubic-bezier(0.34, 1.45, 0.64, 1), opacity 0.22s ease; transform: scale(0.92); opacity: 0.62; }
+.wheel-item.selected { transform: scale(1.08); opacity: 1; text-shadow: 0 2px 12px color-mix(in srgb, var(--accent) 32%, transparent); }
+.wheel-band { animation: wheel-band-glow 2.6s ease-in-out infinite; }
+@keyframes wheel-band-glow {
+  0%, 100% { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent), 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+  50% { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 52%, transparent), 0 6px 18px color-mix(in srgb, var(--accent) 16%, transparent); }
+}
+/* 开关：轨道颜色平滑、旋钮弹性过冲（朝指拉伸保留 v1.25） */
+.switch { transition: background 0.35s ease, box-shadow 0.35s ease; }
+.switch .switch-knob { transition: transform 0.42s cubic-bezier(0.34, 1.6, 0.64, 1); }
+/* 分段滑块：更流体的弹簧滑动 */
+.seg-thumb { transition: transform 0.46s cubic-bezier(0.3, 1.35, 0.45, 1), width 0.46s cubic-bezier(0.3, 1.35, 0.45, 1); }
+/* 主题色卡选中：勾选弹入、卡片光晕 */
+.theme-card { transition: border-color 0.3s ease, box-shadow 0.35s ease, background 0.3s ease; }
+.theme-card.selected { box-shadow: 0 0 0 1px var(--accent), 0 10px 24px color-mix(in srgb, var(--accent) 22%, transparent); }
+.theme-card.selected .theme-check { animation: badge-pop 0.42s cubic-bezier(0.34, 1.6, 0.64, 1) both; }
+/* 主题/深浅切换：颜色平滑过渡（JS 临时打 html.theme-anim，500ms 后摘） */
+html.theme-anim body, html.theme-anim .card, html.theme-anim .topbar,
+html.theme-anim .bottomnav, html.theme-anim .flashcard, html.theme-anim .session-progress,
+html.theme-anim .modal-card, html.theme-anim .detail-page, html.theme-anim .summary-row,
+html.theme-anim .word-row, html.theme-anim .suggest-row, html.theme-anim .seg-track {
+  transition: background-color 0.5s ease, color 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease;
+}
+/* 卡片玻璃边缘高光随主题 + 按压阴影变化 */
+.glass-card, .flashcard {
+  box-shadow: inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 color-mix(in srgb, var(--accent) 20%, transparent),
+    inset 0 0 26px color-mix(in srgb, var(--accent) 5%, transparent),
+    0 14px 34px var(--glass-glow);
+}
+.bank-cat-card[data-touching="1"], .word-row[data-touching="1"], .theme-card[data-touching="1"] {
+  box-shadow: inset 0 1px 0 var(--glass-hi),
+    inset 0 0 calc(18px + var(--press, 0) * 22px) color-mix(in srgb, var(--accent) 14%, transparent),
+    0 16px 36px color-mix(in srgb, var(--accent) calc(16% + var(--press, 0) * 20%), transparent);
+}
+/* 短文：段落逐段淡入；生成中流光文字 + 呼吸点 */
+.article-body p { animation: suggest-in 0.5s cubic-bezier(0.24, 0.92, 0.32, 1) backwards; }
+.article-body p:nth-child(2) { animation-delay: 60ms; }
+.article-body p:nth-child(3) { animation-delay: 120ms; }
+.article-body p:nth-child(4) { animation-delay: 180ms; }
+.article-body p:nth-child(5) { animation-delay: 240ms; }
+.article-body p:nth-child(n+6) { animation-delay: 300ms; }
+.article-generating {
+  background: linear-gradient(100deg, var(--dim) 30%, var(--accent) 50%, var(--dim) 70%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent;
+  animation: generating-shimmer 1.9s ease-in-out infinite;
+}
+@keyframes generating-shimmer {
+  from { background-position: 110% 0; }
+  to { background-position: -110% 0; }
+}
+/* 火苗弹窗：火苗生长入场、火星更 varied、天数弹入 */
+.flame-pop-card .flame-svg { animation: flame-grow 0.7s cubic-bezier(0.34, 1.45, 0.64, 1) both, flame-flicker 1.5s ease-in-out 0.7s infinite; }
+@keyframes flame-grow {
+  from { transform: scale(0.35, 0.5); opacity: 0; }
+  60% { opacity: 1; }
+  to { transform: scale(1, 1); opacity: 1; }
+}
+.flame-pop-days { animation: num-pop 0.55s cubic-bezier(0.34, 1.5, 0.64, 1) 0.18s backwards; }
+.flame-spark:nth-child(3n) { width: 4px; height: 4px; animation-duration: 2.7s; }
+.flame-spark:nth-child(4n) { width: 6px; height: 6px; animation-duration: 1.9s; }
+.flame-glow { animation-duration: 3.1s; }
+/* 详情模块标题竖条生长 + 模块错落（已有 suggest-in 延迟，补竖条） */
+.mod-sec > h3::before { transform-origin: 50% 0; animation: bar-grow 0.45s cubic-bezier(0.24, 0.92, 0.32, 1) backwards; animation-delay: calc(var(--d, 0) * 55ms + 60ms); }
+.word-chip { animation: badge-pop 0.36s cubic-bezier(0.34, 1.5, 0.64, 1) backwards; }
+/* 触点光效参数细调：核心更聚、光晕扩散更远（配合 app.js 弹簧参数） */
+button::after, [role="button"]::after, a[href]::after, select::after,
+summary::after, input[type="button"]::after, input[type="submit"]::after,
+input[type="reset"]::after, .bank-cat-card::after,
+.nav-btn .nav-ico::after, .flashcard::after, .modal-overlay::after,
+.splash::after, .wheel::after {
+  background:
+    radial-gradient(calc(28px + var(--press, 0) * 26px) circle at var(--tx, 50%) var(--ty, 50%),
+      rgba(255, 255, 255, calc(0.6 + var(--press, 0) * 0.38)),
+      rgba(255, 255, 255, 0.14) 52%, transparent 78%),
+    radial-gradient(calc(82px + var(--press, 0) * 108px) circle at var(--tx, 50%) var(--ty, 50%),
+      color-mix(in srgb, var(--accent) calc(32% + var(--press, 0) * 32%), transparent),
+      color-mix(in srgb, var(--accent) 9%, transparent) 55%, transparent 80%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-aurora, .flashcard .word, .detail-word, .kind-badge, .exam-badge,
+  .hint-step, .hint-step-label, .bar-fill::after, .quiz-progress-fill::after,
+  .sp-count b, .trio-item .num, .result-big, .bars .bar, .summary-row,
+  .summary-actions, .opt.correct, .opt.wrong, .nav-btn.active .nav-ico,
+  .streak-pill .flame, .wheel-band, .article-body p, .article-generating,
+  .flame-pop-card .flame-svg, .flame-pop-days, .mod-sec > h3::before,
+  .word-chip, .theme-card.selected .theme-check { animation: none; }
+  .article-generating { -webkit-text-fill-color: currentColor; color: var(--dim); background: none; }
+  .wheel-item, .switch, .switch .switch-knob, .seg-thumb, .search-icon,
+  input[type="search"], .theme-card { transition: none; }
+  .wheel-item { transform: none; }
+  html.theme-anim body, html.theme-anim .card, html.theme-anim .topbar,
+  html.theme-anim .bottomnav, html.theme-anim .flashcard { transition: none; }
+}
