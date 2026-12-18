@@ -110,7 +110,14 @@
    用过提示后点「认识」进详情并标注「不认识 / 用过提示」、按不认识
    处理；出现逻辑严格按扇贝——不认识/用过提示的词在后续两组各再现
    一次跨组巩固（不再本组尾部无限重复），最后一组有不认识词自动加
-   巩固组，太简单补抽词进下一组。进度存储零改动。 */
+   巩固组，太简单补抽词进下一组。进度存储零改动。
+   v1.24：ColorOS 17 按钮背景与生态交互（仿照用户视频通话界面）——
+   半透明磨砂玻璃底、柔和渐变、顶部边缘高光、底部虹彩折射边、
+   内发光/外光晕，主按钮光泽流动+边缘发光，不认识红色玻璃同形态；
+   按下从触点亮起、液体高光跟随手指（委托 pointer 追踪 --tx/--ty
+   与 data-touching，滑到相邻按钮光交接，松开/取消清除）、按压弹性
+   微缩松开回弹；背词主操作全套，底栏/分段/开关/刷题选项轻一档。
+   只动样式与触点追踪，不改背词逻辑与进度存储。 */
 (function () {
   'use strict';
 
@@ -140,7 +147,7 @@
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.23';
+  var APP_VERSION = '1.24';
   var DICT_WORD_COUNT = 36556; // 英汉词典（data/dict.js，ECDICT 裁剪）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -4335,6 +4342,51 @@
     if (!btn || btn.disabled) return;
     buzz();
   }, true);
+  /* ColorOS 17 触点液体高光（v1.24）：委托 pointer 追踪，只写
+     --tx/--ty 与 data-touching 驱动 CSS 高光层，不 preventDefault、
+     不拦截 click，判定与手势行为与旧版一致；滑到相邻按钮时光交接，
+     松开/取消/离开窗口清除。底栏高光落在选中胶囊 .nav-ico 上。 */
+  var GLASS_SEL = '.btn, .glass-btn, .glass-btn-primary, .chip, .audio-btn, .icon-btn, .net-resync, .opt, .easy-btn, .unknown-toggle, .level-btn, .nav-btn, .switch';
+  var glassTouchEl = null;
+  function glassTargetAt(x, y, fallback) {
+    var el = null;
+    try { el = document.elementFromPoint(x, y); } catch (e) {}
+    var btn = el && el.closest ? el.closest(GLASS_SEL) : fallback;
+    if (!btn || btn.disabled) return null;
+    if (btn.classList && btn.classList.contains('nav-btn')) {
+      return btn.querySelector('.nav-ico') || btn;
+    }
+    return btn;
+  }
+  function glassTouchSet(el, x, y) {
+    if (glassTouchEl && glassTouchEl !== el) glassTouchEl.removeAttribute('data-touching');
+    glassTouchEl = el;
+    if (!el) return;
+    var r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      el.style.setProperty('--tx', ((x - r.left) / r.width * 100).toFixed(1) + '%');
+      el.style.setProperty('--ty', ((y - r.top) / r.height * 100).toFixed(1) + '%');
+    }
+    el.setAttribute('data-touching', '1');
+  }
+  function glassTouchClear() {
+    if (glassTouchEl) glassTouchEl.removeAttribute('data-touching');
+    glassTouchEl = null;
+  }
+  document.addEventListener('pointerdown', function (ev) {
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    var btn = t.closest(GLASS_SEL);
+    if (!btn || btn.disabled) return;
+    glassTouchSet(glassTargetAt(ev.clientX, ev.clientY, btn), ev.clientX, ev.clientY);
+  }, true);
+  document.addEventListener('pointermove', function (ev) {
+    if (!glassTouchEl) return;
+    glassTouchSet(glassTargetAt(ev.clientX, ev.clientY, null), ev.clientX, ev.clientY);
+  }, { passive: true, capture: true });
+  document.addEventListener('pointerup', glassTouchClear, true);
+  document.addEventListener('pointercancel', glassTouchClear, true);
+  window.addEventListener('blur', glassTouchClear);
   /* 安卓返回键/返回手势接管（Capacitor App 插件；浏览器里无此插件则不生效） */
   initBackButton();
   initAudioLifecycle();
