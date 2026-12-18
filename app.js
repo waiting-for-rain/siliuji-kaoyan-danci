@@ -173,7 +173,7 @@
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.29';
+  var APP_VERSION = '1.30';
   var DICT_WORD_COUNT = 36976; // 英汉词典（data/dict.js，ECDICT 裁剪 + v1.28 俚语/口语/网络用语扩充）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -1694,6 +1694,7 @@
   var pageAnimTimer = null;
   var lastSlideDir = null;
   var lastSlideAt = 0;
+  var slideStartedAt = 0;
   /* full=true 为全屏页（背词/单词详情/刷题），用更淡稍慢的转场；
      slide='left'|'right' 为底栏四页水平滚动切换（CSS .page-slide-left/right，
      减少动态效果时关），与普通转场互斥、只加一种。 */
@@ -1705,6 +1706,7 @@
     el.classList.remove('page-slide-left');
     el.classList.remove('page-slide-right');
     el.classList.remove('page-slide-reversed');
+    el.style.animationDelay = '';
     void el.offsetWidth; // 强制回流，让动画可重播
     if (slide === 'left' || slide === 'right') {
       /* v1.27 横滑可打断反转：上一横滑未落定（460ms 内）就反向点回，
@@ -1712,6 +1714,13 @@
       var nowMs = Date.now();
       if (lastSlideDir && slide !== lastSlideDir && nowMs - lastSlideAt < 460) {
         el.classList.add('page-slide-reversed');
+        /* v1.30 中途反向不跳变：负延迟把关键帧停在镜像进度处，
+           从页面当前实际位置折返，而不是从头重播。 */
+        var progress = Math.min(1, Math.max(0, (nowMs - slideStartedAt) / 300));
+        el.style.animationDelay = (-(1 - progress) * 300) + 'ms';
+        slideStartedAt = nowMs - (1 - progress) * 300;
+      } else {
+        slideStartedAt = nowMs;
       }
       lastSlideDir = slide;
       lastSlideAt = nowMs;
@@ -1731,6 +1740,7 @@
       el.classList.remove('page-slide-reversed');
       document.body.classList.remove('parallax-left');
       document.body.classList.remove('parallax-right');
+      el.style.animationDelay = '';
     }, 680);
   }
   /* 底栏四栏顺序：点到更靠右的栏页面向左滚（'left'），
@@ -3242,7 +3252,16 @@
       '<div class="summary-actions"><button class="btn block" id="btn-summary-next">下一组</button></div>' +
       '</div>';
     bindLearnHeader();
-    document.getElementById('btn-summary-next').addEventListener('click', function () { startRound(); });
+    var summaryLeaving = false;
+    document.getElementById('btn-summary-next').addEventListener('click', function () {
+      if (summaryLeaving) return;
+      summaryLeaving = true;
+      var scr = app.querySelector('.summary-screen');
+      var reduced = false;
+      try { reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+      if (scr && !reduced) { scr.classList.add('summary-out'); setTimeout(startRound, 200); }
+      else startRound();
+    });
     animatePage(true);
   }
 
@@ -3311,11 +3330,11 @@
     var out = '';
     if (level) {
       var label = (level === 'cet4' ? '四级' : '六级') + (freq >= 40 ? '高频' : '词');
-      out += '<span class="exam-badge exam-level' + (freq >= 40 ? ' is-hot' : '') + '">' + label + '</span>';
+      out += '<span class="badge-in exam-badge exam-level' + (freq >= 40 ? ' is-hot' : '') + '">' + label + '</span>';
     }
     if (freq > 0) {
       var tier = freq >= 200 ? 'freq-high' : (freq >= 40 ? 'freq-mid' : 'freq-low');
-      out += '<span class="exam-badge ' + tier + '" title="约 200 套四六级/考研/专四专八试卷文本中的出现次数">考频 ' + freq + '</span>';
+      out += '<span class="badge-in exam-badge ' + tier + '" title="约 200 套四六级/考研/专四专八试卷文本中的出现次数">考频 ' + freq + '</span>';
     }
     return out;
   }
@@ -4577,16 +4596,19 @@
     if (!btn || btn.disabled) return;
     buzz();
   }, true);
-  /* ColorOS 17 液体玻璃按钮引擎（v1.25 返工）：真跟手——rAF 每帧
-     直写触点坐标（--tx/--ty，px，零过渡），高光中心实时等于触点；
-     JS 弹簧物理（k=330，按压阻尼比 0.74 / 松开 0.48 过冲）驱动膨起、
-     朝指拉伸、偏移、倾斜与速度拖拽，松开过冲回弹；--press 按压深度
-     随按住时长/压力增长，控制亮度与光晕半径（CSS 侧）。全覆盖所有
-     button/[role=button]/a[href]/select/summary/表单按钮与词库卡片；
-     闪卡提示面/弹窗背板/开屏/目标滚轮只弱光跟随、不形变；短文行内词
-     只光效不形变。横滑跟踪、纵滑滚动取消，滑出衰减、相邻按钮光交接。
-     不 preventDefault、不拦截 click，判定与手势行为不变；
-     prefers-reduced-motion 时只亮光不形变。 */
+  /* ColorOS 17 液体玻璃按钮引擎（v1.25 返工，v1.30 局部延展）：
+     真跟手——rAF 每帧直写触点坐标（--tx/--ty，px，零过渡），高光
+     中心实时等于触点。v1.30 按用户澄清重做拖拽形变：不再整个按键
+     轮廓被拖走，按钮本体只轻微呼吸（偏移 ≤2.6px、拉伸 ≤1.02、
+     倾斜 ≤0.9°，远端基本锚定、文字不变形）；被揪起的那一块是独立
+     玻璃隆起体（.liquid-bulge），锚点是按钮内材料点、尖端是手指，
+     滑动时随手延展、拉得越远越长越细，停手即停，松开欠阻尼弹回
+     锚点过冲衰减。去生硬：软饱和阻力曲线、时间常数速度平滑、
+     速度前馈抵消尖端滞后、coalesced 最新触点、样式写缓存。
+     全覆盖所有 button/[role=button]/a[href]/select/summary/表单
+     按钮与词库卡片；闪卡/弹窗背板/开屏/滚轮只弱光、不隆起；短文
+     行内词只光效。长拖拽（>56px）回到原键松开不误触（滑选除外）。
+     prefers-reduced-motion 时只亮光不形变、不隆起。 */
   var LIQ_SEL = 'button, [role="button"], a[href], select, summary, ' +
     'input[type="button"], input[type="submit"], input[type="reset"], .bank-cat-card';
   var LIQ_WEAK_SEL = '.flashcard, .modal-overlay, .splash, .wheel';
@@ -4598,6 +4620,8 @@
   var liqActive = null;   // 当前按压中的状态
   var liqSettling = [];   // 松开后弹簧回弹中的状态
   var liqRaf = 0;
+  var liqBulge = null;    // v1.30 局部隆起体（被揪起的那块玻璃）
+  var liqDownEl = null, liqDownX = 0, liqDownY = 0, liqMaxTravel = 0;
   /* 不抬指滑选（v1.27，ColorOS 菜单/分段滑选）：按下始于分段 chip、
      底栏导航、词库筛选 chip 或顶栏级别胶囊时才武装，滑入相邻项即
      当场选中（光与选中一起交接），松开落定。背词判定键（认识/
@@ -4638,21 +4662,137 @@
     if (!target || !target.closest) return null;
     return target.closest(LIQ_WEAK_SEL);
   }
+  function liqWriteVar(st, name, value, eps, unit) {
+    // 样式写缓存：变化小到看不见就不写，静止按住零样式重算
+    var prev = st.cache[name];
+    if (prev !== undefined && Math.abs(prev - value) < eps) return;
+    st.cache[name] = value;
+    st.el.style.setProperty(name, value.toFixed(unit === 'px' ? 1 : 3) + (unit || ''));
+  }
   function liqWrite(st) {
-    var el = st.el;
-    el.style.setProperty('--tx', st.tx.toFixed(1) + 'px');
-    el.style.setProperty('--ty', st.ty.toFixed(1) + 'px');
-    el.style.setProperty('--press', st.press.toFixed(3));
-    el.style.setProperty('--fade', st.fade.toFixed(3));
+    liqWriteVar(st, '--tx', st.tx, 0.4, 'px');
+    liqWriteVar(st, '--ty', st.ty, 0.4, 'px');
+    liqWriteVar(st, '--nx', st.nx, 0.004);
+    liqWriteVar(st, '--ny', st.ny, 0.004);
+    liqWriteVar(st, '--press', st.press, 0.002);
+    liqWriteVar(st, '--fade', st.fade, 0.002);
     if (!st.weak && !liqReduced) {
-      el.style.transform =
+      var transform =
         'translate3d(' + st.x.toFixed(2) + 'px,' + st.y.toFixed(2) + 'px,0) ' +
         'rotate(' + st.rot.toFixed(2) + 'deg) ' +
         'scale(' + st.sx.toFixed(4) + ',' + st.sy.toFixed(4) + ')';
+      if (transform !== st.transformCache) {
+        st.transformCache = transform;
+        st.el.style.transform = transform;
+      }
+    }
+  }
+  function liqClamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function liqBulgeMaterial(el) {
+    var c = el.classList;
+    if (c.contains('btn') && !c.contains('secondary') && !c.contains('danger') &&
+        !c.contains('danger-ghost') && !c.contains('ghost')) return 'liquid-bulge liquid-bulge-accent';
+    if (c.contains('chip') && c.contains('active')) return 'liquid-bulge liquid-bulge-accent';
+    if (c.contains('level-btn') && c.contains('active')) return 'liquid-bulge liquid-bulge-accent';
+    if (c.contains('nav-ico') && el.parentNode && el.parentNode.classList &&
+        el.parentNode.classList.contains('active')) return 'liquid-bulge liquid-bulge-accent';
+    if (c.contains('danger') || c.contains('danger-ghost') ||
+        (c.contains('unknown-toggle') && c.contains('selected'))) return 'liquid-bulge liquid-bulge-danger';
+    if (c.contains('switch') && c.contains('on')) return 'liquid-bulge liquid-bulge-ok';
+    return 'liquid-bulge';
+  }
+  function liqEnsureBulge() {
+    if (!liqBulge) {
+      var el = document.createElement('div');
+      el.className = 'liquid-bulge';
+      el.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(el);
+      liqBulge = {
+        el: el, active: false, held: false, pressState: null, base: 56,
+        anchorX: { x: 0, v: 0, target: 0 }, anchorY: { x: 0, v: 0, target: 0 },
+        tipX: { x: 0, v: 0, target: 0 }, tipY: { x: 0, v: 0, target: 0 }
+      };
+    }
+    return liqBulge;
+  }
+  function liqStartBulge(st, x, y) {
+    if (liqReduced || st.weak) { liqReleaseBulge(); return; }
+    var b = liqEnsureBulge();
+    var r = st.rect;
+    // 锚点钳在按钮内（远端锚定）：手指滑出多远，锚点不出按钮
+    var ax = liqClamp(x, r.left + 8, Math.max(r.left + 8, r.right - 8));
+    var ay = liqClamp(y, r.top + 8, Math.max(r.top + 8, r.bottom - 8));
+    if (!b.active) {
+      b.anchorX.x = ax; b.anchorX.v = 0; b.anchorY.x = ay; b.anchorY.v = 0;
+      b.tipX.x = x; b.tipX.v = 0; b.tipY.x = y; b.tipY.v = 0;
+    }
+    b.anchorX.target = ax; b.anchorY.target = ay;
+    b.tipX.target = x; b.tipY.target = y;
+    b.base = liqClamp(r.height * 1.12, 34, 88);
+    b.el.className = liqBulgeMaterial(st.el);
+    b.pressState = st; b.active = true; b.held = true;
+  }
+  function liqReleaseBulge() { if (liqBulge) liqBulge.held = false; }
+  function liqBulgeSpring(sp, dt, k, zeta) {
+    var c = 2 * zeta * Math.sqrt(k);
+    sp.v += (-k * (sp.x - sp.target) - c * sp.v) * dt;
+    sp.x += sp.v * dt;
+  }
+  function liqUpdateBulge(dt) {
+    if (!liqBulge || !liqBulge.active) return;
+    var b = liqBulge;
+    var st = liqActive;
+    if (b.held && st) {
+      var r = st.rect;
+      b.anchorX.target = liqClamp(st.pointerX, r.left + 8, Math.max(r.left + 8, r.right - 8));
+      b.anchorY.target = liqClamp(st.pointerY, r.top + 8, Math.max(r.top + 8, r.bottom - 8));
+      // 速度前馈抵消尖端弹簧稳态滞后，快滑时尖端仍贴手指
+      b.tipX.target = st.pointerX + liqClamp(st.velFastX * 0.016, -30, 30);
+      b.tipY.target = st.pointerY + liqClamp(st.velFastY * 0.016, -24, 24);
+    } else {
+      b.tipX.target = b.anchorX.x;
+      b.tipY.target = b.anchorY.x;
+    }
+    var steps = Math.max(1, Math.ceil(dt / 0.004));
+    var sub = dt / steps;
+    for (var i = 0; i < steps; i++) {
+      liqBulgeSpring(b.anchorX, sub, 170, 0.88);
+      liqBulgeSpring(b.anchorY, sub, 170, 0.88);
+      liqBulgeSpring(b.tipX, sub, b.held ? 4200 : 240, b.held ? 1 : 0.44);
+      liqBulgeSpring(b.tipY, sub, b.held ? 4200 : 240, b.held ? 1 : 0.44);
+    }
+    if (b.held && st) {
+      // 直跟混合（约 14ms 时间常数）：手指停、形变停
+      var k = 1 - Math.exp(-dt / 0.014);
+      b.tipX.x += (b.tipX.target - b.tipX.x) * k;
+      b.tipY.x += (b.tipY.target - b.tipY.x) * k;
+      b.tipX.v = st.velFastX; b.tipY.v = st.velFastY;
+    }
+    var press = liqClamp(b.pressState ? b.pressState.press : 0, 0, 1.1);
+    var pressEase = liqClamp(press, 0, 1);
+    var dx = b.tipX.x - b.anchorX.x;
+    var dy = b.tipY.x - b.anchorY.x;
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    var angle = dist > 0.5 ? Math.atan2(dy, dx) : 0;
+    // 拉出：越长越细，体积大致守恒
+    var len = (b.base + dist * 1.12) * (0.55 + 0.45 * pressEase);
+    var wid = b.base * liqClamp(1 - dist / (b.base * 2.4), 0.52, 1) * (0.7 + 0.3 * pressEase);
+    var cx = b.anchorX.x + dx * 0.62;
+    var cy = b.anchorY.x + dy * 0.62;
+    b.el.style.transform =
+      'translate3d(' + cx.toFixed(1) + 'px,' + cy.toFixed(1) + 'px,0) ' +
+      'translate(-50%,-50%) rotate(' + angle.toFixed(3) + 'rad) ' +
+      'scale(' + (len / 100).toFixed(3) + ',' + (wid / 100).toFixed(3) + ')';
+    b.el.style.opacity = (pressEase * 0.96).toFixed(3);
+    if (!b.held && press < 0.01 && dist < 1.2 &&
+        Math.abs(b.tipX.v) < 8 && Math.abs(b.tipY.v) < 8) {
+      b.active = false;
+      b.el.style.opacity = '0';
+      b.pressState = null;
     }
   }
   function liqSpring(st, key, vkey, target, dt, zeta) {
-    var k = 360;
+    var k = st.released ? 265 : 250; // v1.30 调软：跟随带惯性不 snap
     var c = 2 * zeta * Math.sqrt(k);
     var a = -k * (st[key] - target) - c * st[vkey];
     st[vkey] += a * dt;
@@ -4667,12 +4807,12 @@
     states.forEach(function (st) {
       var dt = Math.min(0.033, Math.max(0.001, (now - st.last) / 1000));
       st.last = now;
-      var zeta = st.released ? 0.5 : 0.8;
+      var zeta = st.released ? 0.46 : 0.9;
       // 按压深度：按住越久越深，压力大加深；松开衰减
       if (!st.released) {
         var hold = Math.min(1, (now - st.downAt) / 550);
         var target = Math.min(1, 0.45 + hold * 0.45 + st.pressure * 0.35);
-        st.press += (target - st.press) * Math.min(1, dt * 18);
+        st.press += (target - st.press) * Math.min(1, dt * 14);
       } else {
         st.press += (0 - st.press) * Math.min(1, dt * 10);
         st.fade += (0 - st.fade) * Math.min(1, dt * 10);
@@ -4682,18 +4822,29 @@
         /* 速度感知（柔性反馈）：慢拖有阻力、快甩拉伸——拉伸/偏移随
            手指速度放大并饱和（speedFactor 0.68–1.23，liqMove 更新）。 */
         var sf = st.speedFactor || 0.85;
-        var tSx = st.released ? 1 : (1.028 + Math.abs(st.nx) * 0.047 * sf + st.drag) * (0.6 + amp * 0.4) + (1 - amp) * 0.4;
-        var tSy = st.released ? 1 : (1.028 + Math.abs(st.ny) * 0.032 * sf) * (0.6 + amp * 0.4) + (1 - amp) * 0.4;
-        if (st.released) { tSx = 1; tSy = 1; }
+        /* 本体只呼吸：软饱和阻力（无硬钳拐点），偏移/拉伸/倾斜
+           全部大幅收小，形变交给局部隆起体，远端锚定。 */
+        var soft = function (v) { return v / (1 + Math.abs(v) * 0.24); };
+        var snx = soft(Math.max(-1.35, Math.min(1.35, st.rawNx || 0)));
+        var sny = soft(Math.max(-1.35, Math.min(1.35, st.rawNy || 0)));
+        var press = st.press;
+        var tSx = st.released ? 1 : Math.min(1.02,
+          1 + press * (0.008 + 0.014 * Math.abs(snx) * sf + st.drag) * amp);
+        var tSy = st.released ? 1 : Math.min(1.018,
+          1 + press * (0.009 + 0.013 * Math.abs(sny) * sf) * amp - press * 0.004 * (1 - Math.abs(sny)));
         st.tSx = tSx; st.tSy = tSy;
-        st.tX = st.released ? 0 : Math.max(-6, Math.min(6, st.nx * 6 * amp * sf));
-        st.tY = st.released ? 0 : Math.max(-5, Math.min(5, st.ny * 4 * amp * sf));
-        st.tRot = st.released ? 0 : st.nx * 2.2 * amp;
+        st.tX = st.released ? 0 : liqClamp(
+          snx * Math.min(2.2, st.rect.width * 0.035) * amp * press * sf +
+          liqClamp((st.velX || 0) / 2600, -1.1, 1.1) * amp * press, -2.6, 2.6);
+        st.tY = st.released ? 0 : liqClamp(
+          sny * Math.min(1.8, st.rect.height * 0.04) * amp * press * sf +
+          liqClamp((st.velY || 0) / 3200, -0.9, 0.9) * amp * press, -2, 2);
+        st.tRot = st.released ? 0 : liqClamp(-snx * sny * 0.9 * press * amp, -0.9, 0.9);
         liqSpring(st, 'sx', 'vsx', tSx, dt, zeta);
         liqSpring(st, 'sy', 'vsy', tSy, dt, zeta);
         liqSpring(st, 'x', 'vx', st.tX, dt, zeta);
         liqSpring(st, 'y', 'vy', st.tY, dt, zeta);
-        liqSpring(st, 'rot', 'vrot', st.released ? 0 : st.nx * 2.2 * amp, dt, zeta);
+        liqSpring(st, 'rot', 'vrot', st.tRot, dt, zeta);
         st.drag *= Math.pow(0.0018, dt); // 速度拖拽快速衰减
       }
       liqWrite(st);
@@ -4706,6 +4857,7 @@
         Math.abs(st.sx - 1) < 0.002 && Math.abs(st.sy - 1) < 0.002 &&
         Math.abs(st.x) < 0.05 && Math.abs(st.y) < 0.05 && Math.abs(st.rot) < 0.05;
       if (settled) {
+        st.cache = {}; st.transformCache = '';
         st.el.style.transform = '';
         st.el.style.removeProperty('--press');
         st.el.style.removeProperty('--fade');
@@ -4715,7 +4867,15 @@
         alive = true;
       }
     });
-    if (alive || liqActive) liqKick();
+    states.forEach(function (st) {
+      var decay = Math.exp(-Math.min(0.033, Math.max(0.001, (now - (st.lastDecayAt || now)) / 1000)) / 0.14);
+      st.lastDecayAt = now;
+      st.velX = (st.velX || 0) * decay; st.velY = (st.velY || 0) * decay;
+      st.velFastX = (st.velFastX || 0) * decay; st.velFastY = (st.velFastY || 0) * decay;
+    });
+    liqUpdateBulge(Math.min(0.033, Math.max(0.001, (now - (liqStep.lastAt || now)) / 1000)));
+    liqStep.lastAt = now;
+    if (alive || liqActive || (liqBulge && liqBulge.active)) liqKick();
   }
   function liqKick() {
     if (liqRaf) return;
@@ -4728,6 +4888,7 @@
   function liqRelease(st) {
     if (!st || st.released) return;
     st.released = true;
+    if (liqBulge && liqBulge.pressState === st) liqReleaseBulge();
     st.el.removeAttribute('data-touching');
     if (liqActive === st) liqActive = null;
     liqSettling.push(st);
@@ -4744,7 +4905,9 @@
     var st = {
       el: el, weak: !!weak || (el.classList && el.classList.contains('article-word')),
       rect: r, tx: x - r.left, ty: y - r.top,
-      nx: 0, ny: 0, press: 0.6, fade: 1, pressure: pressure || 0, speedFactor: 0.85,
+      nx: 0, ny: 0, rawNx: 0, rawNy: 0, press: 0.58, fade: 1, pressure: pressure || 0, speedFactor: 0.85,
+      cache: {}, transformCache: '', pointerX: x, pointerY: y,
+      velX: 0, velY: 0, velFastX: 0, velFastY: 0,
       sx: 1, sy: 1, x: 0, y: 0, rot: 0,
       vsx: 0, vsy: 0, vx: 0, vy: 0, vrot: 0, drag: 0,
       downAt: liqNow(), last: liqNow(), released: false,
@@ -4755,6 +4918,8 @@
     liqUpdatePoint(st, x, y, pressure);
     el.setAttribute('data-touching', '1');
     liqWrite(st); // 按下瞬间同步直写坐标，不等下一帧
+    liqStartBulge(st, x, y);
+    liqUpdateBulge(0.016);
     liqKick();
   }
   function liqUpdatePoint(st, x, y, pressure) {
@@ -4762,14 +4927,18 @@
     st.rect = r;
     st.tx = x - r.left;
     st.ty = y - r.top;
-    st.nx = r.width ? Math.max(-1, Math.min(1, (st.tx - r.width / 2) / (r.width / 2))) : 0;
-    st.ny = r.height ? Math.max(-1, Math.min(1, (st.ty - r.height / 2) / (r.height / 2))) : 0;
+    st.pointerX = x; st.pointerY = y;
+    st.rawNx = r.width ? (st.tx - r.width / 2) / (r.width / 2) : 0;
+    st.rawNy = r.height ? (st.ty - r.height / 2) / (r.height / 2) : 0;
+    st.nx = Math.max(-1.3, Math.min(1.3, st.rawNx));
+    st.ny = Math.max(-1.3, Math.min(1.3, st.rawNy));
     if (typeof pressure === 'number' && pressure > 0) st.pressure = pressure;
     // 滑出元素越远光效越淡（边缘饱和、远处衰减）
     var dx = Math.max(r.left - x, 0, x - r.right);
     var dy = Math.max(r.top - y, 0, y - r.bottom);
     var dist = Math.sqrt(dx * dx + dy * dy);
-    st.fade = Math.max(0, 1 - dist / 90);
+    var ft = Math.max(0, Math.min(1, 1 - dist / 230));
+    st.fade = dist === 0 ? 1 : 0.16 + 0.84 * (ft * ft * (3 - 2 * ft));
   }
   function liqMove(x, y, pressure) {
     var st = liqActive;
@@ -4807,17 +4976,25 @@
       liqPress(over, x, y, pressure, false);
       return;
     }
-    // 速度拖拽：滑动越快拉伸越多（上限克制）；速度因子供形变目标用
+    // 速度：时间常数平滑（55ms 主通道 + 25ms 快通道喂隆起尖端），
+    // 同一滑动在任何事件率下速度一致，不 lurch（去生硬）
     var now = liqNow();
     var dtm = Math.max(1, now - st.lastMoveAt);
-    var speed = Math.sqrt(Math.pow(x - st.lastX, 2) + Math.pow(y - st.lastY, 2)) / dtm; // px/ms
-    st.drag = Math.min(0.04, speed * 0.024);
-    st.speedFactor = 0.68 + Math.min(0.55, (speed * 1000) / 2600);
+    var alpha = 1 - Math.exp(-dtm / 55);
+    var alphaFast = 1 - Math.exp(-dtm / 25);
+    st.velX = liqClamp(st.velX + ((x - st.lastX) / (dtm / 1000) - st.velX) * alpha, -4200, 4200);
+    st.velY = liqClamp(st.velY + ((y - st.lastY) / (dtm / 1000) - st.velY) * alpha, -4200, 4200);
+    st.velFastX = liqClamp(st.velFastX + ((x - st.lastX) / (dtm / 1000) - st.velFastX) * alphaFast, -4200, 4200);
+    st.velFastY = liqClamp(st.velFastY + ((y - st.lastY) / (dtm / 1000) - st.velFastY) * alphaFast, -4200, 4200);
+    var speed = Math.sqrt(st.velX * st.velX + st.velY * st.velY) / 1000; // px/ms
+    st.drag = Math.min(0.012, Math.abs(st.velX) / 9000);
+    st.speedFactor = 0.72 + Math.min(0.5, (speed * 1000) / 3000);
+    liqMaxTravel = Math.max(liqMaxTravel, Math.sqrt(Math.pow(x - liqDownX, 2) + Math.pow(y - liqDownY, 2)));
     st.lastX = x; st.lastY = y; st.lastMoveAt = now;
     liqUpdatePoint(st, x, y, pressure);
     liqWrite(st); // 每帧/每次移动直写，高光中心实时等于触点
     liqKick();
-    if (st.fade <= 0 && Math.abs(mdx) + Math.abs(mdy) > 140) liqRelease(st);
+    if (Math.abs(mdx) + Math.abs(mdy) > 320) liqRelease(st);
   }
   document.addEventListener('pointerdown', function (ev) {
     var t = ev.target;
@@ -4825,6 +5002,7 @@
     var btn = t.closest(LIQ_SEL);
     if (btn && !btn.disabled) {
       liqSlideSelected = slideSelectableOf(t);
+      liqDownEl = btn; liqDownX = ev.clientX; liqDownY = ev.clientY; liqMaxTravel = 0;
       var el = btn;
       if (btn.classList && btn.classList.contains('nav-btn')) {
         el = btn.querySelector('.nav-ico') || btn;
@@ -4837,7 +5015,12 @@
   }, true);
   document.addEventListener('pointermove', function (ev) {
     if (!liqActive) return;
-    liqMove(ev.clientX, ev.clientY, ev.pressure);
+    var point = ev;
+    try {
+      var coalesced = ev.getCoalescedEvents ? ev.getCoalescedEvents() : null;
+      if (coalesced && coalesced.length) point = coalesced[coalesced.length - 1];
+    } catch (e) {}
+    liqMove(point.clientX, point.clientY, point.pressure);
   }, { passive: true, capture: true });
   function liqClearAll() {
     var settleEl = liqActive && liqActive.el;
@@ -4847,8 +5030,26 @@
           settleEl.closest('.seg-track'))))) {
       setTimeout(settleTick, 190);
     }
+    var wasSlide = !!liqSlideSelected;
     liqSlideSelected = null;
     if (liqActive) liqRelease(liqActive);
+    liqReleaseBulge();
+    /* 长拖拽回到原键松开不误触（背词认识/不认识滑过不触发）；
+       滑选会话豁免——选中已在交接时发生。 */
+    if (liqMaxTravel > 56 && !wasSlide && liqDownEl) {
+      var target = liqDownEl;
+      var suppress = function (clickEvent) {
+        if (clickEvent.target === target ||
+            (target.contains && target.contains(clickEvent.target))) {
+          clickEvent.preventDefault();
+          clickEvent.stopPropagation();
+        }
+        document.removeEventListener('click', suppress, true);
+      };
+      document.addEventListener('click', suppress, true);
+      setTimeout(function () { document.removeEventListener('click', suppress, true); }, 350);
+    }
+    liqDownEl = null; liqMaxTravel = 0;
   }
   document.addEventListener('pointerup', liqClearAll, true);
   document.addEventListener('pointercancel', liqClearAll, true);
@@ -4985,6 +5186,8 @@
       renderQuizSetup: renderQuizSetup,
       cancelSearch: cancelSearch,
       slideSelectableOf: slideSelectableOf,
+      liqBulge: function () { return liqBulge; },
+      liqActive: function () { return liqActive; },
       syncLayerRecede: syncLayerRecede
     };
   } catch (e) {}
