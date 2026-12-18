@@ -117,7 +117,13 @@
    按下从触点亮起、液体高光跟随手指（委托 pointer 追踪 --tx/--ty
    与 data-touching，滑到相邻按钮光交接，松开/取消清除）、按压弹性
    微缩松开回弹；背词主操作全套，底栏/分段/开关/刷题选项轻一档。
-   只动样式与触点追踪，不改背词逻辑与进度存储。 */
+   只动样式与触点追踪，不改背词逻辑与进度存储。
+   v1.25：ColorOS 17 按钮返工（用户真机判定 v1.24 并不跟手、差很多，
+   要求所有按钮都要视频效果）——真跟手：rAF 每帧直写触点坐标零过渡，
+   白热核心+饱和主题色光晕，JS 弹簧物理驱动膨起/朝指拉伸/偏移/倾斜/
+   速度拖拽，松开过冲回弹，--press 随按住时长/压力增长；全覆盖所有
+   button/[role=button]/链接/表单按钮与词库卡片，闪卡/弹窗背板/开屏/
+   滚轮弱光跟随不形变。只动样式与触点引擎，不改逻辑与进度存储。 */
 (function () {
   'use strict';
 
@@ -147,7 +153,7 @@
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.24';
+  var APP_VERSION = '1.25';
   var DICT_WORD_COUNT = 36556; // 英汉词典（data/dict.js，ECDICT 裁剪）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -4342,51 +4348,225 @@
     if (!btn || btn.disabled) return;
     buzz();
   }, true);
-  /* ColorOS 17 触点液体高光（v1.24）：委托 pointer 追踪，只写
-     --tx/--ty 与 data-touching 驱动 CSS 高光层，不 preventDefault、
-     不拦截 click，判定与手势行为与旧版一致；滑到相邻按钮时光交接，
-     松开/取消/离开窗口清除。底栏高光落在选中胶囊 .nav-ico 上。 */
-  var GLASS_SEL = '.btn, .glass-btn, .glass-btn-primary, .chip, .audio-btn, .icon-btn, .net-resync, .opt, .easy-btn, .unknown-toggle, .level-btn, .nav-btn, .switch';
-  var glassTouchEl = null;
-  function glassTargetAt(x, y, fallback) {
+  /* ColorOS 17 液体玻璃按钮引擎（v1.25 返工）：真跟手——rAF 每帧
+     直写触点坐标（--tx/--ty，px，零过渡），高光中心实时等于触点；
+     JS 弹簧物理（k=330，按压阻尼比 0.74 / 松开 0.48 过冲）驱动膨起、
+     朝指拉伸、偏移、倾斜与速度拖拽，松开过冲回弹；--press 按压深度
+     随按住时长/压力增长，控制亮度与光晕半径（CSS 侧）。全覆盖所有
+     button/[role=button]/a[href]/select/summary/表单按钮与词库卡片；
+     闪卡提示面/弹窗背板/开屏/目标滚轮只弱光跟随、不形变；短文行内词
+     只光效不形变。横滑跟踪、纵滑滚动取消，滑出衰减、相邻按钮光交接。
+     不 preventDefault、不拦截 click，判定与手势行为不变；
+     prefers-reduced-motion 时只亮光不形变。 */
+  var LIQ_SEL = 'button, [role="button"], a[href], select, summary, ' +
+    'input[type="button"], input[type="submit"], input[type="reset"], .bank-cat-card';
+  var LIQ_WEAK_SEL = '.flashcard, .modal-overlay, .splash, .wheel';
+  var liqReduced = false;
+  try {
+    liqReduced = !!(window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  } catch (e) {}
+  var liqActive = null;   // 当前按压中的状态
+  var liqSettling = [];   // 松开后弹簧回弹中的状态
+  var liqRaf = 0;
+  function liqNow() {
+    return (window.performance && performance.now) ? performance.now() : Date.now();
+  }
+  function liqTargetAt(x, y, fallback) {
     var el = null;
     try { el = document.elementFromPoint(x, y); } catch (e) {}
-    var btn = el && el.closest ? el.closest(GLASS_SEL) : fallback;
+    var btn = el && el.closest ? el.closest(LIQ_SEL) : null;
+    if (!btn && fallback) btn = fallback;
     if (!btn || btn.disabled) return null;
     if (btn.classList && btn.classList.contains('nav-btn')) {
       return btn.querySelector('.nav-ico') || btn;
     }
     return btn;
   }
-  function glassTouchSet(el, x, y) {
-    if (glassTouchEl && glassTouchEl !== el) glassTouchEl.removeAttribute('data-touching');
-    glassTouchEl = el;
-    if (!el) return;
-    var r = el.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) {
-      el.style.setProperty('--tx', ((x - r.left) / r.width * 100).toFixed(1) + '%');
-      el.style.setProperty('--ty', ((y - r.top) / r.height * 100).toFixed(1) + '%');
-    }
-    el.setAttribute('data-touching', '1');
+  function liqWeakAt(target) {
+    if (!target || !target.closest) return null;
+    return target.closest(LIQ_WEAK_SEL);
   }
-  function glassTouchClear() {
-    if (glassTouchEl) glassTouchEl.removeAttribute('data-touching');
-    glassTouchEl = null;
+  function liqWrite(st) {
+    var el = st.el;
+    el.style.setProperty('--tx', st.tx.toFixed(1) + 'px');
+    el.style.setProperty('--ty', st.ty.toFixed(1) + 'px');
+    el.style.setProperty('--press', st.press.toFixed(3));
+    el.style.setProperty('--fade', st.fade.toFixed(3));
+    if (!st.weak && !liqReduced) {
+      el.style.transform =
+        'translate3d(' + st.x.toFixed(2) + 'px,' + st.y.toFixed(2) + 'px,0) ' +
+        'rotate(' + st.rot.toFixed(2) + 'deg) ' +
+        'scale(' + st.sx.toFixed(4) + ',' + st.sy.toFixed(4) + ')';
+    }
+  }
+  function liqSpring(st, key, vkey, target, dt, zeta) {
+    var k = 330;
+    var c = 2 * zeta * Math.sqrt(k);
+    var a = -k * (st[key] - target) - c * st[vkey];
+    st[vkey] += a * dt;
+    st[key] += st[vkey] * dt;
+  }
+  function liqStep(ts) {
+    liqRaf = 0;
+    var now = ts || liqNow();
+    var states = liqSettling.slice();
+    if (liqActive) states.unshift(liqActive);
+    var alive = false;
+    states.forEach(function (st) {
+      var dt = Math.min(0.033, Math.max(0.001, (now - st.last) / 1000));
+      st.last = now;
+      var zeta = st.released ? 0.48 : 0.74;
+      // 按压深度：按住越久越深，压力大加深；松开衰减
+      if (!st.released) {
+        var hold = Math.min(1, (now - st.downAt) / 550);
+        var target = Math.min(1, 0.45 + hold * 0.45 + st.pressure * 0.35);
+        st.press += (target - st.press) * Math.min(1, dt * 14);
+      } else {
+        st.press += (0 - st.press) * Math.min(1, dt * 10);
+        st.fade += (0 - st.fade) * Math.min(1, dt * 10);
+      }
+      if (!st.weak && !liqReduced) {
+        var amp = st.amp;
+        var tSx = st.released ? 1 : (1.028 + Math.abs(st.nx) * 0.047 + st.drag) * (0.6 + amp * 0.4) + (1 - amp) * 0.4;
+        var tSy = st.released ? 1 : (1.028 + Math.abs(st.ny) * 0.032) * (0.6 + amp * 0.4) + (1 - amp) * 0.4;
+        if (st.released) { tSx = 1; tSy = 1; }
+        st.tSx = tSx; st.tSy = tSy;
+        st.tX = st.released ? 0 : st.nx * 6 * amp;
+        st.tY = st.released ? 0 : st.ny * 4 * amp;
+        st.tRot = st.released ? 0 : st.nx * 2.2 * amp;
+        liqSpring(st, 'sx', 'vsx', tSx, dt, zeta);
+        liqSpring(st, 'sy', 'vsy', tSy, dt, zeta);
+        liqSpring(st, 'x', 'vx', st.released ? 0 : st.nx * 6 * amp, dt, zeta);
+        liqSpring(st, 'y', 'vy', st.released ? 0 : st.ny * 4 * amp, dt, zeta);
+        liqSpring(st, 'rot', 'vrot', st.released ? 0 : st.nx * 2.2 * amp, dt, zeta);
+        st.drag *= Math.pow(0.0018, dt); // 速度拖拽快速衰减
+      }
+      liqWrite(st);
+      var holdSettled = !st.released && st.press > 0.85 &&
+        Math.abs(st.sx - (st.tSx || 1)) < 0.002 && Math.abs(st.sy - (st.tSy || 1)) < 0.002 &&
+        Math.abs(st.x - (st.tX || 0)) < 0.05 && Math.abs(st.y - (st.tY || 0)) < 0.05 &&
+        Math.abs(st.rot - (st.tRot || 0)) < 0.05 && st.drag < 0.001;
+      if (holdSettled) { /* 按住静止落定：停帧，pointermove 再唤醒 */ }
+      var settled = st.released && st.press < 0.02 &&
+        Math.abs(st.sx - 1) < 0.002 && Math.abs(st.sy - 1) < 0.002 &&
+        Math.abs(st.x) < 0.05 && Math.abs(st.y) < 0.05 && Math.abs(st.rot) < 0.05;
+      if (settled) {
+        st.el.style.transform = '';
+        st.el.style.removeProperty('--press');
+        st.el.style.removeProperty('--fade');
+        var i = liqSettling.indexOf(st);
+        if (i >= 0) liqSettling.splice(i, 1);
+      } else if (!holdSettled) {
+        alive = true;
+      }
+    });
+    if (alive || liqActive) liqKick();
+  }
+  function liqKick() {
+    if (liqRaf) return;
+    if (window.requestAnimationFrame) {
+      liqRaf = window.requestAnimationFrame(liqStep);
+    } else {
+      liqRaf = setTimeout(function () { liqStep(liqNow()); }, 16);
+    }
+  }
+  function liqRelease(st) {
+    if (!st || st.released) return;
+    st.released = true;
+    st.el.removeAttribute('data-touching');
+    if (liqActive === st) liqActive = null;
+    liqSettling.push(st);
+    liqKick();
+  }
+  function liqPress(el, x, y, pressure, weak) {
+    // 同一元素重复按压：复用状态
+    if (liqActive && liqActive.el === el) { liqMove(x, y, pressure); return; }
+    if (liqActive) liqRelease(liqActive);
+    for (var i = liqSettling.length - 1; i >= 0; i--) {
+      if (liqSettling[i].el === el) liqSettling.splice(i, 1);
+    }
+    var r = el.getBoundingClientRect();
+    var st = {
+      el: el, weak: !!weak || (el.classList && el.classList.contains('article-word')),
+      rect: r, tx: x - r.left, ty: y - r.top,
+      nx: 0, ny: 0, press: 0.25, fade: 1, pressure: pressure || 0,
+      sx: 1, sy: 1, x: 0, y: 0, rot: 0,
+      vsx: 0, vsy: 0, vx: 0, vy: 0, vrot: 0, drag: 0,
+      downAt: liqNow(), last: liqNow(), released: false,
+      startX: x, startY: y, lastX: x, lastY: y, lastMoveAt: liqNow(),
+      amp: Math.max(0.35, Math.min(1, 170 / Math.max(r.width, r.height, 1)))
+    };
+    liqActive = st;
+    liqUpdatePoint(st, x, y, pressure);
+    el.setAttribute('data-touching', '1');
+    liqWrite(st); // 按下瞬间同步直写坐标，不等下一帧
+    liqKick();
+  }
+  function liqUpdatePoint(st, x, y, pressure) {
+    var r = st.el.getBoundingClientRect();
+    st.rect = r;
+    st.tx = x - r.left;
+    st.ty = y - r.top;
+    st.nx = r.width ? Math.max(-1, Math.min(1, (st.tx - r.width / 2) / (r.width / 2))) : 0;
+    st.ny = r.height ? Math.max(-1, Math.min(1, (st.ty - r.height / 2) / (r.height / 2))) : 0;
+    if (typeof pressure === 'number' && pressure > 0) st.pressure = pressure;
+    // 滑出元素越远光效越淡（边缘饱和、远处衰减）
+    var dx = Math.max(r.left - x, 0, x - r.right);
+    var dy = Math.max(r.top - y, 0, y - r.bottom);
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    st.fade = Math.max(0, 1 - dist / 90);
+  }
+  function liqMove(x, y, pressure) {
+    var st = liqActive;
+    if (!st) return;
+    // 纵滑滚动取消：纵向位移占主导时松开（页面滚动接管）
+    var mdx = x - st.startX, mdy = y - st.startY;
+    if (!st.weak && Math.abs(mdy) > 16 && Math.abs(mdy) > Math.abs(mdx) * 1.5) {
+      liqRelease(st);
+      return;
+    }
+    // 滑到相邻按钮：光效交接
+    var over = liqTargetAt(x, y, null);
+    if (over && over !== st.el && !st.weak) {
+      liqRelease(st);
+      liqPress(over, x, y, pressure, false);
+      return;
+    }
+    // 速度拖拽：滑动越快拉伸越多（上限克制）
+    var now = liqNow();
+    var dtm = Math.max(1, now - st.lastMoveAt);
+    var speed = Math.sqrt(Math.pow(x - st.lastX, 2) + Math.pow(y - st.lastY, 2)) / dtm; // px/ms
+    st.drag = Math.min(0.035, speed * 0.02);
+    st.lastX = x; st.lastY = y; st.lastMoveAt = now;
+    liqUpdatePoint(st, x, y, pressure);
+    liqWrite(st); // 每帧/每次移动直写，高光中心实时等于触点
+    liqKick();
+    if (st.fade <= 0 && Math.abs(mdx) + Math.abs(mdy) > 140) liqRelease(st);
   }
   document.addEventListener('pointerdown', function (ev) {
     var t = ev.target;
     if (!t || !t.closest) return;
-    var btn = t.closest(GLASS_SEL);
-    if (!btn || btn.disabled) return;
-    glassTouchSet(glassTargetAt(ev.clientX, ev.clientY, btn), ev.clientX, ev.clientY);
+    var btn = t.closest(LIQ_SEL);
+    if (btn && !btn.disabled) {
+      var el = btn;
+      if (btn.classList && btn.classList.contains('nav-btn')) {
+        el = btn.querySelector('.nav-ico') || btn;
+      }
+      liqPress(el, ev.clientX, ev.clientY, ev.pressure, false);
+      return;
+    }
+    var weak = liqWeakAt(t);
+    if (weak) liqPress(weak, ev.clientX, ev.clientY, ev.pressure, true);
   }, true);
   document.addEventListener('pointermove', function (ev) {
-    if (!glassTouchEl) return;
-    glassTouchSet(glassTargetAt(ev.clientX, ev.clientY, null), ev.clientX, ev.clientY);
+    if (!liqActive) return;
+    liqMove(ev.clientX, ev.clientY, ev.pressure);
   }, { passive: true, capture: true });
-  document.addEventListener('pointerup', glassTouchClear, true);
-  document.addEventListener('pointercancel', glassTouchClear, true);
-  window.addEventListener('blur', glassTouchClear);
+  function liqClearAll() { if (liqActive) liqRelease(liqActive); }
+  document.addEventListener('pointerup', liqClearAll, true);
+  document.addEventListener('pointercancel', liqClearAll, true);
+  window.addEventListener('blur', liqClearAll);
   /* 安卓返回键/返回手势接管（Capacitor App 插件；浏览器里无此插件则不生效） */
   initBackButton();
   initAudioLifecycle();

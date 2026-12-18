@@ -1902,3 +1902,151 @@ html.skip-splash .splash { display: none; }
   .chip:active, .audio-btn:active, .icon-btn:active { transform: none; filter: none; }
   [data-touching="1"]::after { opacity: 0; }
 }
+
+/* ---------- v1.25 ColorOS 17 液体玻璃按钮返工 ----------
+   用户真机判定 v1.24 不跟手：根因是高光坐标过渡拖尾、白高光在近白
+   玻璃上不可见、只收缩不变形。本段：高光层零过渡、rAF 直写触点 px
+   坐标；白热小核心 + 饱和主题色光晕，--press 控制亮度与光晕半径；
+   形变由 app.js 弹簧物理写 transform（CSS 不再过渡 transform）；
+   静态安全网覆盖全部 button/[role=button]/a[href]/select/summary/
+   表单按钮，未触摸即磨砂玻璃+边缘高光+内发光。透明命中区（底栏
+   nav-btn、分段 chip、短文行内词）的玻璃在外层胶囊/轨道/行内光效上，
+   不重复刷背景。五主题+深色随 --accent/--glass-* 变量。 */
+/* 全覆盖：所有可点元素预置玻璃底（例外见下） */
+button, [role="button"], a[href], select, summary,
+input[type="button"], input[type="submit"], input[type="reset"],
+.bank-cat-card {
+  position: relative;
+  isolation: isolate;
+  touch-action: pan-y;
+  background: linear-gradient(165deg,
+    color-mix(in srgb, var(--surface) 58%, transparent),
+    color-mix(in srgb, var(--glass-2) 72%, transparent));
+  border: 1px solid var(--glass-edge);
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 color-mix(in srgb, var(--accent) 28%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--accent) 7%, transparent),
+    0 8px 22px var(--glass-glow);
+  transition: box-shadow 0.25s ease, filter 0.2s ease, background 0.25s ease;
+  will-change: transform;
+}
+/* 行/卡类可点元素圆角与内边距保持原布局，只换玻璃底 */
+.word-row, .suggest-row, .dict-row { border-radius: 24px; overflow: hidden; }
+.theme-card { border-radius: 16px; overflow: hidden; }
+.settings-entry, .legal-entry { border-radius: 18px; }
+.search-entry { border-radius: 999px; overflow: hidden; }
+.flame-entry { border-radius: 999px; overflow: hidden; }
+.text-btn, .search-cancel, .settings-back, .bank-back { border-radius: 999px; }
+/* 透明命中区：玻璃在外层，不重复刷背景 */
+.nav-btn, .seg-track .chip {
+  background: transparent; border: 0; box-shadow: none; overflow: visible;
+}
+.article-word {
+  background: transparent; border: 0; box-shadow: none;
+  position: static; touch-action: manipulation;
+}
+.unknown-toggle { position: absolute; }
+.unknown-toggle-bottom { position: relative; }
+/* 主按钮与危险按钮保持各自语义底（覆盖安全网） */
+.glass-btn-primary, .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost) {
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+.btn.danger-ghost, .glass-btn-danger-ghost {
+  background: linear-gradient(160deg,
+    color-mix(in srgb, var(--vermillion) 20%, transparent),
+    color-mix(in srgb, var(--vermillion) 9%, transparent));
+  border: 1px solid color-mix(in srgb, var(--vermillion) 42%, transparent);
+  color: var(--vermillion);
+}
+.unknown-toggle.selected {
+  background: linear-gradient(160deg,
+    color-mix(in srgb, var(--vermillion) 88%, transparent),
+    color-mix(in srgb, var(--vermillion) 68%, transparent));
+  color: #ffffff;
+}
+.switch.on {
+  background: linear-gradient(160deg, #2ed573, #00b578);
+}
+/* 触点光效层：白热核心 + 饱和主题色光晕，零过渡直写跟随 */
+button::after, [role="button"]::after, a[href]::after, select::after,
+summary::after, input[type="button"]::after, input[type="submit"]::after,
+input[type="reset"]::after, .bank-cat-card::after,
+.nav-btn .nav-ico::after, .flashcard::after, .modal-overlay::after,
+.splash::after, .wheel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(calc(34px + var(--press, 0) * 30px) circle at var(--tx, 50%) var(--ty, 50%),
+      rgba(255, 255, 255, calc(0.55 + var(--press, 0) * 0.4)),
+      rgba(255, 255, 255, 0.12) 55%, transparent 78%),
+    radial-gradient(calc(90px + var(--press, 0) * 90px) circle at var(--tx, 50%) var(--ty, 50%),
+      color-mix(in srgb, var(--accent) calc(34% + var(--press, 0) * 30%), transparent),
+      color-mix(in srgb, var(--accent) 10%, transparent) 55%, transparent 78%);
+  opacity: 0;
+  transition: none;
+  z-index: 1;
+}
+[data-touching="1"]::after { opacity: var(--fade, 1); }
+/* 按压时整钮提亮+外光晕随 --press 增长 */
+[data-touching="1"] {
+  filter: brightness(calc(1 + var(--press, 0) * 0.07));
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 color-mix(in srgb, var(--accent) 40%, transparent),
+    inset 0 0 calc(18px + var(--press, 0) * 22px) color-mix(in srgb, var(--accent) 16%, transparent),
+    0 10px 30px color-mix(in srgb, var(--accent) calc(18% + var(--press, 0) * 22%), transparent);
+}
+.btn.danger-ghost[data-touching="1"], .unknown-toggle[data-touching="1"] {
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 calc(18px + var(--press, 0) * 22px) color-mix(in srgb, var(--vermillion) 20%, transparent),
+    0 10px 30px color-mix(in srgb, var(--vermillion) calc(18% + var(--press, 0) * 22%), transparent);
+}
+/* 形变由 JS 弹簧驱动：CSS 按压缩放全部让位，避免双重形变与拖尾 */
+button:active, [role="button"]:active,
+.btn:active, .glass-btn:active, .glass-btn-primary:active, .opt:active,
+.easy-btn:active, .unknown-toggle:active, .chip:active, .audio-btn:active,
+.icon-btn:active, .net-resync:active, .level-btn:active,
+.nav-btn:active .nav-ico { transform: none; }
+.nav-btn .nav-ico {
+  position: relative; overflow: hidden; isolation: isolate;
+  transition: background 0.3s ease, box-shadow 0.3s ease, color 0.3s ease;
+  will-change: transform;
+}
+.nav-btn.active .nav-ico[data-touching="1"] { filter: brightness(calc(1 + var(--press, 0) * 0.1)); }
+/* 开关旋钮朝指拉伸 */
+.switch .switch-knob { transition: transform 0.3s cubic-bezier(0.34, 1.4, 0.64, 1); }
+.switch[data-touching="1"] .switch-knob { transform: scaleX(calc(1 + var(--press, 0) * 0.22)); }
+.switch.on[data-touching="1"] .switch-knob {
+  transform: translateX(24px) scaleX(calc(1 + var(--press, 0) * 0.22));
+}
+/* 短文行内词：行内光效不形变 */
+.article-word[data-touching="1"] {
+  background: radial-gradient(60px circle at var(--tx, 50%) var(--ty, 50%),
+    color-mix(in srgb, var(--accent) 38%, transparent), transparent 75%);
+  filter: none; box-shadow: none;
+}
+.article-word::after { content: none; }
+/* 弱光面：闪卡/弹窗背板/开屏/滚轮只跟随光效，不形变、不刷玻璃底 */
+.flashcard, .wheel { position: relative; }
+.article-word-close { position: absolute; }
+.modal-overlay::after, .splash::after, .wheel::after { opacity: 0; }
+.modal-overlay[data-touching="1"]::after,
+.splash[data-touching="1"]::after,
+.wheel[data-touching="1"]::after,
+.flashcard[data-touching="1"]::after { opacity: calc(var(--fade, 1) * 0.55); }
+.flashcard[data-touching="1"], .modal-overlay[data-touching="1"],
+.splash[data-touching="1"], .wheel[data-touching="1"] {
+  filter: none;
+}
+.wheel { touch-action: pan-y; }
+@media (prefers-reduced-motion: reduce) {
+  button, [role="button"], a[href], select, summary,
+  input[type="button"], input[type="submit"], input[type="reset"],
+  .bank-cat-card, .nav-btn .nav-ico, .switch .switch-knob { transition: none; }
+  [data-touching="1"] { filter: none; }
+}
