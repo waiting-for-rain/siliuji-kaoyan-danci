@@ -3189,61 +3189,13 @@ body.parallax-right .page-aurora { transform: translate3d(10px, 0, 0) scale(1.02
   body.parallax-left .page-aurora, body.parallax-right .page-aurora { transform: none; }
 }
 
-/* ---------- v1.30 局部延展 + 无界玻璃仿视频 + 流畅度/完整度 ----------
+/* ---------- v1.30 无界玻璃仿视频 + 流畅度/完整度 ----------
    空间版 v56 同步（用户：优化动画流畅度与完整度、无界玻璃仿视频、
    按钮拖拽太生硬、被拖拽部分像弹力球被揪起一部分随手变形）。
    只动呈现与交互层，背词逻辑/释义/进度存储/今日短文零改动。
-   原则：形变在局部隆起体、本体只呼吸远端锚定；逐帧只走
+   原则：逐帧只走
    transform/opacity，去逐帧 filter 与动画阴影模糊；常驻动画在
    弹窗/开屏期间暂停；长列表级联封顶。 */
-/* 局部隆起体：100px 单位椭圆由引擎缩放，拉出越长越细；
-   径向渐变软边代替 blur filter，跟手只花一次合成变换。 */
-.liquid-bulge {
-  position: fixed; left: 0; top: 0; width: 100px; height: 100px;
-  border-radius: 50%; pointer-events: none; z-index: 90; opacity: 0;
-  will-change: transform, opacity;
-  background:
-    radial-gradient(56% 56% at 34% 27%, color-mix(in srgb, var(--glass-hi) 88%, transparent), transparent 62%),
-    radial-gradient(92% 92% at 50% 56%, rgba(var(--glass-tint-light-rgb), 0.5), transparent 72%),
-    radial-gradient(closest-side, color-mix(in srgb, var(--glass-1) 80%, transparent), color-mix(in srgb, var(--glass-2) 52%, transparent) 78%, transparent);
-  box-shadow:
-    inset 0 1px 0 var(--glass-hi),
-    inset 0 0 0 1px color-mix(in srgb, var(--glass-hi) 55%, transparent),
-    inset 0 -12px 20px -12px rgba(var(--blob-c-rgb), 0.55),
-    0 12px 28px -10px rgba(var(--glow-rgb), 0.45);
-}
-.liquid-bulge-accent {
-  background:
-    radial-gradient(56% 56% at 34% 27%, rgba(255,255,255,0.9), transparent 62%),
-    radial-gradient(92% 92% at 50% 56%, rgba(var(--blob-b-rgb), 0.55), transparent 74%),
-    radial-gradient(closest-side, color-mix(in srgb, var(--accent) 58%, transparent), color-mix(in srgb, var(--sky) 34%, transparent) 78%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,0.8),
-    inset 0 0 0 1px rgba(255,255,255,0.45),
-    inset 0 -12px 20px -12px rgba(var(--blob-c-rgb), 0.6),
-    0 12px 30px -10px rgba(var(--glow-rgb), 0.6);
-}
-.liquid-bulge-danger {
-  background:
-    radial-gradient(56% 56% at 34% 27%, rgba(255,255,255,0.85), transparent 62%),
-    radial-gradient(92% 92% at 50% 56%, color-mix(in srgb, var(--vermillion) 42%, transparent), transparent 74%),
-    radial-gradient(closest-side, color-mix(in srgb, var(--vermillion) 46%, transparent), color-mix(in srgb, var(--vermillion) 22%, transparent) 78%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,0.75),
-    inset 0 0 0 1px color-mix(in srgb, var(--vermillion) 45%, transparent),
-    inset 0 -12px 20px -12px color-mix(in srgb, var(--vermillion) 55%, transparent),
-    0 12px 28px -10px color-mix(in srgb, var(--vermillion) 50%, transparent);
-}
-.liquid-bulge-ok {
-  background:
-    radial-gradient(56% 56% at 34% 27%, rgba(255,255,255,0.88), transparent 62%),
-    radial-gradient(92% 92% at 50% 56%, color-mix(in srgb, var(--ok) 42%, transparent), transparent 74%),
-    radial-gradient(closest-side, color-mix(in srgb, var(--ok) 52%, transparent), color-mix(in srgb, var(--ok) 26%, transparent) 78%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,0.8),
-    inset 0 0 0 1px color-mix(in srgb, var(--ok) 45%, transparent),
-    0 12px 28px -10px color-mix(in srgb, var(--ok) 50%, transparent);
-}
 /* 触摸光去逐帧 filter：光晕层承载亮度，轮廓阴影固定模糊半径 */
 [data-touching="1"] { filter: none; }
 .btn[data-touching="1"], .chip[data-touching="1"], .opt[data-touching="1"],
@@ -3352,24 +3304,6 @@ body:has(.modal-overlay) .progress-bar, body:has(.splash) .progress-bar {
 :root[data-palette="wujie"] .unknown-toggle[data-touching="1"] {
   background: color-mix(in srgb, var(--vermillion) calc(var(--press, 0) * 13%), transparent);
 }
-/* 无界隆起：清玻璃——更透、轮廓更亮，静置不存在 */
-:root[data-palette="wujie"] .liquid-bulge {
-  background:
-    radial-gradient(56% 56% at 34% 27%, color-mix(in srgb, var(--glass-hi) 92%, transparent), transparent 62%),
-    radial-gradient(92% 92% at 50% 56%, rgba(var(--blob-c-rgb), 0.34), transparent 74%),
-    radial-gradient(closest-side, color-mix(in srgb, var(--glass-1) 62%, transparent), color-mix(in srgb, var(--glass-2) 38%, transparent) 78%, transparent);
-  box-shadow:
-    inset 0 1px 0 var(--glass-hi),
-    inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent),
-    inset 0 -12px 20px -12px rgba(var(--blob-c-rgb), 0.6),
-    0 12px 30px -10px rgba(var(--glow-rgb), 0.55);
-}
-:root[data-palette="wujie"] .liquid-bulge-accent {
-  background:
-    radial-gradient(56% 56% at 34% 27%, rgba(255,255,255,0.92), transparent 62%),
-    radial-gradient(92% 92% at 50% 56%, rgba(var(--blob-b-rgb), 0.42), transparent 74%),
-    radial-gradient(closest-side, color-mix(in srgb, var(--accent) 34%, transparent), color-mix(in srgb, var(--sky) 18%, transparent) 78%, transparent);
-}
 :root[data-palette="wujie"] .detail-page {
   background: linear-gradient(170deg,
     color-mix(in srgb, var(--surface) 88%, transparent),
@@ -3392,7 +3326,62 @@ body:has(.modal-overlay) .progress-bar, body:has(.splash) .progress-bar {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .liquid-bulge { display: none; }
   .badge-in, .summary-out, .nav-push-in, .nav-pop-in, .fade-in { animation: none; }
   .opt, .seg-track .chip, .nav-btn .nav-ico, .unknown-toggle, .switch { transition: none; }
+}
+
+/* ---------- v1.31 胶囊本体液态（视频1修正） ----------
+   用户对比两段视频确认：想要 ColorOS 电话底栏那种选中玻璃胶囊
+   本体液态拉长（拖动时胶囊在栏内横向延展、高度略增、图标指下
+   透镜轻放大、选中随手指流动、松手弹性缩回），不是 v1.30 那条
+   拖出按钮外的独立长条——该外挂体已彻底移除。形变全部由引擎
+   写在按钮本体的 transform/transform-origin 上；触点光 ::after
+   在圆角内裁剪（overflow hidden），图标以 --lens 轻放大。
+   五主题+深色随 --accent/--glass-* 变量；无界玻璃静置无背景、
+   触摸时本体显玻璃材质并液态形变、松开消散。 */
+button, [role="button"], a[href], .bank-cat-card, .nav-btn .nav-ico,
+.seg-track .chip, .level-btn, .switch {
+  overflow: hidden;
+}
+.article-word, .nav-btn { overflow: visible; }
+/* 分段滑块胶囊：独立 scale 属性拉长，与 translateX 滑动叠加流动 */
+.seg-thumb {
+  scale: var(--thumb-sx, 1) var(--thumb-sy, 1);
+  transform-origin: var(--thumb-ox, 50%) 50%;
+  will-change: transform, scale;
+}
+/* 图标透镜：指下轻放大，不扭曲 */
+.nav-btn .nav-ico svg, .audio-btn svg, .icon-btn svg {
+  transform: scale(var(--lens, 1));
+  transform-origin: 50% 50%;
+}
+/* 胶囊触摸显形：未选中丸拖动时也显玻璃胶囊本体（选中态流动前兆） */
+.nav-btn .nav-ico[data-touching="1"], .level-btn[data-touching="1"],
+.seg-track .chip[data-touching="1"] {
+  background: linear-gradient(160deg,
+    color-mix(in srgb, var(--accent) calc(28% + var(--press, 0) * 52%), transparent),
+    color-mix(in srgb, var(--accent) calc(18% + var(--press, 0) * 44%), transparent));
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.65),
+    inset 0 -1px 0 color-mix(in srgb, var(--accent) 45%, transparent),
+    0 8px 20px color-mix(in srgb, var(--accent) 38%, transparent);
+}
+.seg-track .chip[data-touching="1"] { background: transparent; color: var(--accent); box-shadow: none; }
+/* 无界玻璃：静置无背景不变，触摸时胶囊/按钮本体显清玻璃材质 */
+:root[data-palette="wujie"] .nav-btn .nav-ico[data-touching="1"],
+:root[data-palette="wujie"] .level-btn[data-touching="1"],
+:root[data-palette="wujie"] .seg-track .chip[data-touching="1"] {
+  background: linear-gradient(165deg,
+    color-mix(in srgb, var(--glass-1) calc(var(--press, 0) * 72%), transparent),
+    color-mix(in srgb, var(--glass-2) calc(var(--press, 0) * 58%), transparent));
+  color: var(--accent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) calc(20% + var(--press, 0) * 40%), transparent),
+    inset 0 1px 0 var(--glass-hi),
+    0 0 22px -5px rgba(var(--glow-rgb), 0.6);
+}
+@media (prefers-reduced-motion: reduce) {
+  .seg-thumb { scale: none; }
+  .nav-btn .nav-ico svg, .audio-btn svg, .icon-btn svg { transform: none; }
 }
