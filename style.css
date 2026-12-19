@@ -3385,3 +3385,860 @@ button, [role="button"], a[href], .bank-cat-card, .nav-btn .nav-ico,
   .seg-thumb { scale: none; }
   .nav-btn .nav-ico svg, .audio-btn svg, .icon-btn svg { transform: none; }
 }
+
+/* ================================================================
+   v1.32 真玻璃质感（六主题统一，用户对照截图返工）
+   根因：旧无界玻璃静置全透明、卡片又是实色白，按钮与背景混为
+   一谈；五主题按钮也只是渐变平涂、无折射。仿 ColorOS 文件夹
+   玻璃面板重做材质层：半透明磨砂面 + backdrop blur 让光场透过
+   并模糊 + 顶部镜面亮边/底部折射边/轮廓光 + 斜向镜面反光 +
+   内发光厚度 + 外投影浮起分离。六主题共用同一套玻璃几何，
+   唯一区别：五主题按钮有主题色背景填充（主按钮液体流光改半
+   透明玻璃、选中态主题色玻璃），无界玻璃无实色填充、只有清
+   玻璃面与语义色文字。只动呈现层，判定/存储/短文零改动，
+   v1.31 按钮本体液态形变与触点光原样保留。
+   模糊预算（防掉帧）：大面板 14–20px、按钮 10–12px、小胶囊
+   7–8px、长列表行不做 backdrop blur（只用半透明面+边缘光）。
+   ================================================================ */
+:root {
+  --gl-sheen: rgba(255, 255, 255, 0.55);
+  --gl-face-1: rgba(255, 255, 255, 0.52);
+  --gl-face-2: rgba(var(--glass-tint-light-rgb), 0.30);
+  --gl-face-3: rgba(255, 255, 255, 0.22);
+  --gl-card-1: rgba(255, 255, 255, 0.42);
+  --gl-card-2: rgba(var(--glass-tint-light-rgb), 0.20);
+  --gl-card-3: rgba(255, 255, 255, 0.26);
+  --gl-edge: rgba(255, 255, 255, 0.82);
+  --gl-edge-soft: rgba(255, 255, 255, 0.58);
+  --gl-top: rgba(255, 255, 255, 0.98);
+  --gl-bottom: rgba(var(--blob-c-rgb), 0.38);
+  --gl-inner: rgba(255, 255, 255, 0.38);
+  --gl-shadow: rgba(31, 53, 92, 0.20);
+  --gl-shadow-soft: rgba(31, 53, 92, 0.12);
+}
+[data-theme="dark"] {
+  --gl-sheen: rgba(255, 255, 255, 0.20);
+  --gl-face-1: rgba(255, 255, 255, 0.17);
+  --gl-face-2: rgba(var(--glass-tint-dark-rgb), 0.20);
+  --gl-face-3: rgba(255, 255, 255, 0.07);
+  --gl-card-1: rgba(255, 255, 255, 0.12);
+  --gl-card-2: rgba(var(--glass-tint-dark-rgb), 0.14);
+  --gl-card-3: rgba(255, 255, 255, 0.06);
+  --gl-edge: rgba(255, 255, 255, 0.38);
+  --gl-edge-soft: rgba(255, 255, 255, 0.26);
+  --gl-top: rgba(255, 255, 255, 0.58);
+  --gl-bottom: rgba(var(--blob-c-rgb), 0.48);
+  --gl-inner: rgba(255, 255, 255, 0.14);
+  --gl-shadow: rgba(0, 0, 0, 0.58);
+  --gl-shadow-soft: rgba(0, 0, 0, 0.42);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --gl-sheen: rgba(255, 255, 255, 0.20);
+    --gl-face-1: rgba(255, 255, 255, 0.17);
+    --gl-face-2: rgba(var(--glass-tint-dark-rgb), 0.20);
+    --gl-face-3: rgba(255, 255, 255, 0.07);
+    --gl-card-1: rgba(255, 255, 255, 0.12);
+    --gl-card-2: rgba(var(--glass-tint-dark-rgb), 0.14);
+    --gl-card-3: rgba(255, 255, 255, 0.06);
+    --gl-edge: rgba(255, 255, 255, 0.38);
+    --gl-edge-soft: rgba(255, 255, 255, 0.26);
+    --gl-top: rgba(255, 255, 255, 0.58);
+    --gl-bottom: rgba(var(--blob-c-rgb), 0.48);
+    --gl-inner: rgba(255, 255, 255, 0.14);
+    --gl-shadow: rgba(0, 0, 0, 0.58);
+    --gl-shadow-soft: rgba(0, 0, 0, 0.42);
+  }
+}
+
+/* 光场加饱和：玻璃要有可折射的颜色，背景在玻璃下隐约流动可见；
+   底色仍浅、文字对比不降（深色为彩色光晕浮在近黑底上） */
+.page-aurora {
+  background:
+    radial-gradient(680px 420px at 12% -6%, color-mix(in srgb, var(--sky) 46%, transparent), transparent 68%),
+    radial-gradient(560px 400px at 102% 14%, rgba(var(--blob-b-rgb), 0.34), transparent 70%),
+    radial-gradient(600px 440px at -8% 72%, rgba(var(--blob-c-rgb), 0.32), transparent 72%),
+    radial-gradient(640px 420px at 88% 106%, rgba(var(--blob-a-rgb), 0.30), transparent 72%),
+    radial-gradient(520px 340px at 55% 42%, color-mix(in srgb, var(--sky-soft) 38%, transparent), transparent 74%),
+    linear-gradient(180deg, color-mix(in srgb, var(--sky-soft) 34%, var(--bg)), var(--bg) 46%, color-mix(in srgb, var(--sky-soft) 26%, var(--bg)));
+}
+[data-theme="dark"] .page-aurora {
+  background:
+    radial-gradient(680px 420px at 12% -6%, color-mix(in srgb, var(--sky) 34%, transparent), transparent 68%),
+    radial-gradient(560px 400px at 102% 14%, rgba(var(--blob-b-rgb), 0.30), transparent 70%),
+    radial-gradient(600px 440px at -8% 72%, rgba(var(--blob-c-rgb), 0.26), transparent 72%),
+    radial-gradient(640px 420px at 88% 106%, rgba(var(--blob-a-rgb), 0.22), transparent 72%),
+    linear-gradient(180deg, #0a1018, #000000 52%, #070b12);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .page-aurora {
+    background:
+      radial-gradient(680px 420px at 12% -6%, color-mix(in srgb, var(--sky) 34%, transparent), transparent 68%),
+      radial-gradient(560px 400px at 102% 14%, rgba(var(--blob-b-rgb), 0.30), transparent 70%),
+      radial-gradient(600px 440px at -8% 72%, rgba(var(--blob-c-rgb), 0.26), transparent 72%),
+      radial-gradient(640px 420px at 88% 106%, rgba(var(--blob-a-rgb), 0.22), transparent 72%),
+      linear-gradient(180deg, #0a1018, #000000 52%, #070b12);
+  }
+}
+
+/* ---- 玻璃面板：卡片/闪卡/词库卡/主题卡/弹窗/详情层 ---- */
+.card, .glass-card, .flashcard, .bank-cat-card, .theme-card {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 34%),
+    linear-gradient(165deg, var(--gl-card-1), var(--gl-card-2) 56%, var(--gl-card-3));
+  -webkit-backdrop-filter: blur(14px) saturate(1.65);
+  backdrop-filter: blur(14px) saturate(1.65);
+  border: 1px solid var(--gl-edge);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 1px 0 0 var(--gl-inner),
+    inset -1px 0 0 var(--gl-inner),
+    inset 0 0 34px -12px var(--gl-inner),
+    0 16px 38px -12px var(--gl-shadow),
+    0 4px 12px -4px var(--gl-shadow-soft);
+}
+.bank-cat-card.is-current {
+  border-color: color-mix(in srgb, var(--accent) 62%, var(--gl-edge));
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 72%, transparent),
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 18px 40px -12px color-mix(in srgb, var(--accent) 42%, transparent),
+    0 4px 12px -4px var(--gl-shadow-soft);
+}
+.theme-card.selected {
+  border-color: color-mix(in srgb, var(--accent) 66%, var(--gl-edge));
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 78%, transparent),
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 14px 32px -12px color-mix(in srgb, var(--accent) 46%, transparent);
+}
+/* 长列表行：半透明玻璃面+边缘光，不做 backdrop blur 防掉帧 */
+.word-row, .summary-row {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 36%),
+    linear-gradient(165deg, var(--gl-card-1), var(--gl-card-2) 58%, var(--gl-card-3));
+  border: 1px solid var(--gl-edge-soft);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 10px 26px -12px var(--gl-shadow);
+}
+.stat, .assoc-box {
+  background: linear-gradient(165deg, var(--gl-face-1), var(--gl-face-2) 60%, var(--gl-face-3));
+  border: 1px solid var(--gl-edge-soft);
+  box-shadow: inset 0 1px 0 var(--gl-top), inset 0 -1px 0 var(--gl-bottom);
+}
+
+/* ---- 玻璃按钮（六主题共用几何）：比卡片更亮一层、界限分明 ---- */
+.btn.secondary, .glass-btn, .chip, .audio-btn, .icon-btn, .net-resync,
+.opt, .easy-btn, .unknown-toggle, .word-chip, .search-entry,
+.flame-entry, .text-btn, .article-word-close, .btn.ghost {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 42%),
+    linear-gradient(165deg, var(--gl-face-1), var(--gl-face-2) 58%, var(--gl-face-3));
+  border: 1px solid var(--gl-edge);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 1px 0 0 var(--gl-inner),
+    inset -1px 0 0 var(--gl-inner),
+    inset 0 -14px 22px -16px var(--gl-bottom),
+    0 10px 24px -10px var(--gl-shadow),
+    0 3px 8px -3px var(--gl-shadow-soft);
+  color: var(--text);
+}
+.btn.secondary, .glass-btn, .opt, .search-entry {
+  -webkit-backdrop-filter: blur(10px) saturate(1.65);
+  backdrop-filter: blur(10px) saturate(1.65);
+}
+.chip, .audio-btn, .icon-btn, .net-resync, .easy-btn, .unknown-toggle,
+.flame-entry, .article-word-close {
+  -webkit-backdrop-filter: blur(7px) saturate(1.6);
+  backdrop-filter: blur(7px) saturate(1.6);
+}
+.word-chip, .text-btn { border-radius: 999px; }
+.easy-btn { color: var(--dim); border: 1px solid var(--gl-edge); }
+.btn.ghost { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 52%, var(--gl-edge)); }
+.flame-entry { color: #d9480f; }
+[data-theme="dark"] .flame-entry { color: #ffa94d; }
+.unknown-toggle { color: var(--dim); }
+.unknown-toggle.selected {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.5) 0%, transparent 42%),
+    linear-gradient(165deg, color-mix(in srgb, var(--vermillion) 30%, transparent), color-mix(in srgb, var(--vermillion) 16%, transparent));
+  border-color: color-mix(in srgb, var(--vermillion) 62%, var(--gl-edge));
+  color: var(--vermillion);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 color-mix(in srgb, var(--vermillion) 52%, transparent),
+    0 10px 24px -10px color-mix(in srgb, var(--vermillion) 48%, transparent);
+}
+
+/* 主按钮（五主题）：液体流光改半透明玻璃填充，光场透过并模糊，
+   镜面亮边+折射边+投影与背景分明，白字重心不变 */
+.glass-btn-primary, .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost) {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.08) 38%, transparent 55%),
+    radial-gradient(90% 130% at 18% 25%, rgba(var(--blob-a-rgb), 0.62), rgba(var(--blob-a-rgb), 0) 55%),
+    radial-gradient(90% 130% at 85% 80%, rgba(var(--blob-b-rgb), 0.66), rgba(var(--blob-b-rgb), 0) 58%),
+    radial-gradient(90% 130% at 50% 110%, rgba(var(--blob-c-rgb), 0.58), rgba(var(--blob-c-rgb), 0) 55%),
+    linear-gradient(120deg, rgba(var(--liq-1-rgb), 0.84) 0%, rgba(var(--liq-2-rgb), 0.84) 22%, rgba(var(--liq-3-rgb), 0.84) 40%, rgba(var(--liq-4-rgb), 0.84) 58%, rgba(var(--liq-5-rgb), 0.84) 76%, rgba(var(--liq-6-rgb), 0.84) 90%, rgba(var(--liq-7-rgb), 0.84) 100%);
+  -webkit-backdrop-filter: blur(12px) saturate(1.7);
+  backdrop-filter: blur(12px) saturate(1.7);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1.5px 0 rgba(255, 255, 255, 0.42),
+    inset 1px 0 0 rgba(255, 255, 255, 0.34),
+    inset -1px 0 0 rgba(255, 255, 255, 0.34),
+    inset 0 -16px 24px -16px rgba(255, 255, 255, 0.55),
+    0 14px 30px -10px rgba(var(--blob-b-rgb), 0.48),
+    0 4px 10px -3px var(--gl-shadow-soft);
+  color: #ffffff;
+  font-weight: 700;
+}
+/* 危险/不认识（五主题）：红色玻璃填充，语义不变 */
+.glass-btn-danger, .btn.danger {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.52) 0%, transparent 42%),
+    linear-gradient(150deg, color-mix(in srgb, var(--vermillion) 82%, transparent), color-mix(in srgb, var(--vermillion) 62%, transparent));
+  -webkit-backdrop-filter: blur(11px) saturate(1.65);
+  backdrop-filter: blur(11px) saturate(1.65);
+  border: 1px solid rgba(255, 255, 255, 0.66);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1.5px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -14px 22px -16px rgba(255, 255, 255, 0.5),
+    0 12px 28px -10px color-mix(in srgb, var(--vermillion) 52%, transparent);
+  color: #ffffff;
+  font-weight: 700;
+}
+.glass-btn-danger-ghost, .btn.danger-ghost {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 42%),
+    linear-gradient(165deg, color-mix(in srgb, var(--vermillion) 26%, transparent), color-mix(in srgb, var(--vermillion) 13%, transparent));
+  -webkit-backdrop-filter: blur(11px) saturate(1.65);
+  backdrop-filter: blur(11px) saturate(1.65);
+  border: 1px solid color-mix(in srgb, var(--vermillion) 56%, var(--gl-edge));
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 color-mix(in srgb, var(--vermillion) 52%, transparent),
+    inset 0 -14px 22px -16px color-mix(in srgb, var(--vermillion) 44%, transparent),
+    0 10px 24px -10px color-mix(in srgb, var(--vermillion) 42%, transparent);
+  color: var(--vermillion);
+  font-weight: 700;
+}
+
+/* 选中态（五主题）：主题色玻璃填充，中心扩散动画保留 */
+.chip.active, .level-btn.active, .nav-btn.active .nav-ico {
+  background:
+    radial-gradient(120% 160% at 50% 50%, rgba(255, 255, 255, 0.34), transparent 62%),
+    linear-gradient(118deg, rgba(255, 255, 255, 0.5) 0%, transparent 44%),
+    linear-gradient(160deg, color-mix(in srgb, var(--accent) 86%, transparent), color-mix(in srgb, var(--accent) 68%, transparent));
+  -webkit-backdrop-filter: blur(10px) saturate(1.65);
+  backdrop-filter: blur(10px) saturate(1.65);
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1.5px 0 rgba(255, 255, 255, 0.4),
+    0 10px 24px -9px color-mix(in srgb, var(--accent) 58%, transparent);
+  color: #ffffff;
+  font-weight: 700;
+}
+/* 刷题判定：绿/红玻璃洗色，轮廓与光晕同口径 */
+.opt.correct {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 42%),
+    linear-gradient(165deg, color-mix(in srgb, var(--ok) 32%, transparent), color-mix(in srgb, var(--ok) 17%, transparent));
+  border-color: color-mix(in srgb, var(--ok) 64%, var(--gl-edge));
+  color: var(--ok);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 color-mix(in srgb, var(--ok) 54%, transparent),
+    0 10px 24px -10px color-mix(in srgb, var(--ok) 46%, transparent);
+}
+.opt.wrong {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 42%),
+    linear-gradient(165deg, color-mix(in srgb, var(--vermillion) 30%, transparent), color-mix(in srgb, var(--vermillion) 15%, transparent));
+  border-color: color-mix(in srgb, var(--vermillion) 62%, var(--gl-edge));
+  color: var(--vermillion);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 color-mix(in srgb, var(--vermillion) 52%, transparent),
+    0 10px 24px -10px color-mix(in srgb, var(--vermillion) 44%, transparent);
+}
+
+/* 导航岛/顶栏/分段/级别/开关：同一玻璃材质 */
+.bottomnav {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 36%),
+    linear-gradient(170deg, var(--gl-card-1), var(--gl-card-2) 58%, var(--gl-card-3));
+  -webkit-backdrop-filter: blur(18px) saturate(1.75);
+  backdrop-filter: blur(18px) saturate(1.75);
+  border: 1px solid var(--gl-edge);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 0 0 28px -12px var(--gl-inner),
+    0 20px 44px -14px var(--gl-shadow),
+    0 5px 14px -4px var(--gl-shadow-soft);
+}
+.nav-btn .nav-ico {
+  background: linear-gradient(165deg, var(--gl-face-3), transparent 70%);
+  border: 1px solid transparent;
+  color: var(--dim);
+}
+.topbar {
+  background: linear-gradient(180deg, var(--gl-card-1), var(--gl-card-3));
+  -webkit-backdrop-filter: blur(14px) saturate(1.65);
+  backdrop-filter: blur(14px) saturate(1.65);
+  box-shadow: inset 0 -1.5px 0 var(--gl-bottom), 0 10px 26px -16px var(--gl-shadow);
+}
+.streak-pill, .level-switch, .seg-track {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 42%),
+    linear-gradient(165deg, var(--gl-face-1), var(--gl-face-2) 60%, var(--gl-face-3));
+  -webkit-backdrop-filter: blur(10px) saturate(1.65);
+  backdrop-filter: blur(10px) saturate(1.65);
+  border: 1px solid var(--gl-edge);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 8px 20px -9px var(--gl-shadow);
+}
+.level-btn { color: var(--dim); border: 1px solid transparent; }
+.seg-track .chip {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--dim);
+}
+.seg-track .chip.active {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--accent);
+}
+.seg-thumb {
+  background:
+    radial-gradient(120% 160% at 50% 50%, rgba(255, 255, 255, 0.36), transparent 62%),
+    linear-gradient(165deg, var(--gl-face-1), color-mix(in srgb, var(--accent) 30%, transparent));
+  -webkit-backdrop-filter: blur(8px) saturate(1.65);
+  backdrop-filter: blur(8px) saturate(1.65);
+  border: 1px solid var(--gl-edge);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 8px 20px -8px color-mix(in srgb, var(--accent) 46%, transparent);
+}
+.switch {
+  background: linear-gradient(165deg, var(--gl-face-1), var(--gl-face-2));
+  -webkit-backdrop-filter: blur(8px) saturate(1.6);
+  backdrop-filter: blur(8px) saturate(1.6);
+  border: 1px solid var(--gl-edge);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 0 2px 6px -2px var(--gl-shadow-soft),
+    0 6px 16px -8px var(--gl-shadow);
+}
+.switch .switch-knob {
+  background: linear-gradient(180deg, #ffffff, color-mix(in srgb, var(--dim) 18%, #ffffff));
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(31, 53, 92, 0.16),
+    0 3px 9px rgba(31, 53, 92, 0.30);
+}
+
+/* 搜索/输入/行内入口/滚轮：玻璃面同口径，行类不做模糊 */
+.search-entry { color: var(--dim); }
+input[type="search"], input[type="text"], input[type="number"] {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 40%),
+    linear-gradient(165deg, var(--gl-face-1), var(--gl-face-2) 60%, var(--gl-face-3));
+  -webkit-backdrop-filter: blur(10px) saturate(1.65);
+  backdrop-filter: blur(10px) saturate(1.65);
+  border: 1px solid var(--gl-edge);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 10px 24px -11px var(--gl-shadow);
+  color: var(--text);
+}
+input[type="search"]:focus {
+  border-color: color-mix(in srgb, var(--accent) 62%, var(--gl-edge));
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent),
+    0 12px 28px -11px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.settings-entry, .legal-entry, .suggest-row, .dict-row {
+  background: linear-gradient(165deg, var(--gl-face-3), transparent 72%);
+  border-radius: 18px;
+}
+.suggest-row + .suggest-row { border-top: 1px solid var(--gl-edge-soft); }
+.wheel {
+  background: linear-gradient(165deg, var(--gl-card-1), var(--gl-card-2));
+  border: 1px solid var(--gl-edge-soft);
+  box-shadow: inset 0 1.5px 0 var(--gl-top), inset 0 -1.5px 0 var(--gl-bottom);
+}
+.wheel-band {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent) 12%, transparent));
+  border: 1px solid color-mix(in srgb, var(--accent) 52%, var(--gl-edge));
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 8px 20px -9px color-mix(in srgb, var(--accent) 44%, transparent);
+}
+.bar-track {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--dim) 20%, transparent), color-mix(in srgb, var(--dim) 12%, transparent));
+  box-shadow: inset 0 1px 3px var(--gl-shadow-soft), inset 0 -1px 0 var(--gl-inner);
+}
+
+/* 弹窗/详情悬浮层/横幅：更厚的玻璃，背景透过模糊、边缘分明 */
+.modal-overlay {
+  background: rgba(10, 18, 34, 0.34);
+  -webkit-backdrop-filter: blur(12px) saturate(1.6);
+  backdrop-filter: blur(12px) saturate(1.6);
+}
+.modal-card {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 34%),
+    linear-gradient(165deg, color-mix(in srgb, var(--surface) 58%, transparent), var(--gl-card-2) 62%, color-mix(in srgb, var(--surface) 44%, transparent));
+  -webkit-backdrop-filter: blur(20px) saturate(1.75);
+  backdrop-filter: blur(20px) saturate(1.75);
+  border: 1px solid var(--gl-edge);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 0 0 36px -14px var(--gl-inner),
+    0 28px 64px -18px var(--gl-shadow),
+    0 8px 20px -8px var(--gl-shadow-soft);
+}
+.detail-page {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 30%),
+    linear-gradient(170deg, color-mix(in srgb, var(--surface) 56%, transparent), var(--gl-card-2) 58%, color-mix(in srgb, var(--bg) 58%, transparent));
+  -webkit-backdrop-filter: blur(18px) saturate(1.7);
+  backdrop-filter: blur(18px) saturate(1.7);
+  border: 1px solid var(--gl-edge);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 28px 68px -20px var(--gl-shadow);
+}
+#app-toast {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 40%),
+    linear-gradient(165deg, var(--gl-face-1), var(--gl-face-2));
+  -webkit-backdrop-filter: blur(14px) saturate(1.7);
+  backdrop-filter: blur(14px) saturate(1.7);
+  border: 1px solid var(--gl-edge);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 16px 38px -14px var(--gl-shadow);
+}
+
+/* 触摸：玻璃亮起（触点光 ::after 与本体液态形变沿 v1.31 引擎），
+   边缘光与内发光随 --press 增强，松开回静置玻璃态 */
+.btn[data-touching="1"], .chip[data-touching="1"], .opt[data-touching="1"],
+.audio-btn[data-touching="1"], .icon-btn[data-touching="1"],
+.unknown-toggle[data-touching="1"], .switch[data-touching="1"],
+.nav-btn .nav-ico[data-touching="1"], .level-btn[data-touching="1"],
+.search-entry[data-touching="1"], .theme-card[data-touching="1"],
+.bank-cat-card[data-touching="1"] {
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 0 0 0 1px rgba(255, 255, 255, calc(0.24 + var(--press, 0) * 0.52)),
+    inset 0 -18px 26px -18px rgba(var(--blob-c-rgb), calc(0.34 + var(--press, 0) * 0.46)),
+    inset 0 0 calc(20px + var(--press, 0) * 24px) color-mix(in srgb, var(--accent) 16%, transparent),
+    0 0 0 calc(var(--press, 0) * 4px) rgba(var(--glow-rgb), calc(var(--press, 0) * 0.16)),
+    0 calc(12px - var(--press, 0) * 6px) calc(28px - var(--press, 0) * 12px) -9px
+      color-mix(in srgb, var(--accent) calc(28% + var(--press, 0) * 24%), transparent);
+}
+
+/* ================================================================
+   无界玻璃（v1.32 重做）：与五主题同一真玻璃材质，唯一区别是
+   无实色填充——主按钮/选中态只有清玻璃面+主题色文字与轮廓光，
+   不认识只有淡红玻璃+红字；静置玻璃面本身可见（半透明+模糊+
+   镜面亮边+折射边+投影），不再与背景混为一谈。
+   ================================================================ */
+:root[data-palette="wujie"] {
+  --bg-light: #d9e9f6;
+  --dim: #4f5b6c;
+  --gl-card-1: rgba(255, 255, 255, 0.34);
+  --gl-card-2: rgba(147, 211, 247, 0.20);
+  --gl-card-3: rgba(255, 255, 255, 0.20);
+  --gl-face-1: rgba(255, 255, 255, 0.56);
+  --gl-face-2: rgba(186, 230, 253, 0.34);
+  --gl-face-3: rgba(255, 255, 255, 0.26);
+}
+:root[data-palette="wujie"][data-theme="dark"] {
+  --dim: #b3bcc9;
+  --gl-card-1: rgba(255, 255, 255, 0.10);
+  --gl-card-2: rgba(56, 150, 220, 0.16);
+  --gl-card-3: rgba(255, 255, 255, 0.05);
+  --gl-face-1: rgba(255, 255, 255, 0.19);
+  --gl-face-2: rgba(96, 165, 250, 0.20);
+  --gl-face-3: rgba(255, 255, 255, 0.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="wujie"]:not([data-theme="light"]) {
+    --dim: #b3bcc9;
+    --gl-card-1: rgba(255, 255, 255, 0.10);
+    --gl-card-2: rgba(56, 150, 220, 0.16);
+    --gl-card-3: rgba(255, 255, 255, 0.05);
+    --gl-face-1: rgba(255, 255, 255, 0.19);
+    --gl-face-2: rgba(96, 165, 250, 0.20);
+    --gl-face-3: rgba(255, 255, 255, 0.08);
+  }
+}
+:root[data-palette="wujie"] .page-aurora {
+  background:
+    radial-gradient(660px 430px at 8% -4%, rgba(56, 182, 232, 0.58), transparent 68%),
+    radial-gradient(560px 410px at 104% 16%, rgba(167, 139, 250, 0.44), transparent 70%),
+    radial-gradient(610px 450px at -10% 74%, rgba(45, 212, 191, 0.42), transparent 72%),
+    radial-gradient(640px 430px at 90% 108%, rgba(244, 114, 182, 0.34), transparent 72%),
+    radial-gradient(520px 350px at 52% 44%, rgba(125, 211, 252, 0.42), transparent 74%),
+    linear-gradient(180deg, #d7ebfa, #e6f1fa 46%, #d3e7f6);
+}
+:root[data-palette="wujie"][data-theme="dark"] .page-aurora {
+  background:
+    radial-gradient(660px 430px at 8% -4%, rgba(56, 182, 232, 0.42), transparent 68%),
+    radial-gradient(560px 410px at 104% 16%, rgba(167, 139, 250, 0.38), transparent 70%),
+    radial-gradient(610px 450px at -10% 74%, rgba(45, 212, 191, 0.34), transparent 72%),
+    radial-gradient(640px 430px at 90% 108%, rgba(244, 114, 182, 0.28), transparent 72%),
+    linear-gradient(180deg, #0a1420, #000000 52%, #060d16);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="wujie"]:not([data-theme="light"]) .page-aurora {
+    background:
+      radial-gradient(660px 430px at 8% -4%, rgba(56, 182, 232, 0.42), transparent 68%),
+      radial-gradient(560px 410px at 104% 16%, rgba(167, 139, 250, 0.38), transparent 70%),
+      radial-gradient(610px 450px at -10% 74%, rgba(45, 212, 191, 0.34), transparent 72%),
+      radial-gradient(640px 430px at 90% 108%, rgba(244, 114, 182, 0.28), transparent 72%),
+      linear-gradient(180deg, #0a1420, #000000 52%, #060d16);
+  }
+}
+/* 无界主按钮：清玻璃面（无主题色填充）+ 主题色粗字 + 轮廓光重心 */
+:root[data-palette="wujie"] .glass-btn-primary,
+:root[data-palette="wujie"] .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost) {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.66) 0%, rgba(255, 255, 255, 0.10) 40%, transparent 56%),
+    linear-gradient(165deg, var(--gl-face-1), color-mix(in srgb, var(--accent) 18%, transparent) 58%, var(--gl-face-3));
+  -webkit-backdrop-filter: blur(12px) saturate(1.75);
+  backdrop-filter: blur(12px) saturate(1.75);
+  border: 1px solid color-mix(in srgb, var(--accent) 58%, var(--gl-edge));
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 1px 0 0 var(--gl-inner),
+    inset -1px 0 0 var(--gl-inner),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+    inset 0 -16px 24px -16px rgba(var(--blob-c-rgb), 0.52),
+    0 14px 32px -11px rgba(var(--glow-rgb), 0.58),
+    0 4px 10px -3px var(--gl-shadow-soft);
+  color: var(--accent);
+  font-weight: 800;
+  animation: none;
+}
+/* 无界危险/不认识：淡红清玻璃 + 红字，无红底块 */
+:root[data-palette="wujie"] .glass-btn-danger,
+:root[data-palette="wujie"] .btn.danger {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.6) 0%, transparent 44%),
+    linear-gradient(165deg, color-mix(in srgb, var(--vermillion) 24%, transparent), color-mix(in srgb, var(--vermillion) 11%, transparent));
+  border-color: color-mix(in srgb, var(--vermillion) 58%, var(--gl-edge));
+  color: var(--vermillion);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 color-mix(in srgb, var(--vermillion) 54%, transparent),
+    inset 0 -14px 22px -16px color-mix(in srgb, var(--vermillion) 46%, transparent),
+    0 12px 28px -11px color-mix(in srgb, var(--vermillion) 48%, transparent);
+}
+:root[data-palette="wujie"] .glass-btn-danger-ghost,
+:root[data-palette="wujie"] .btn.danger-ghost {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.56) 0%, transparent 44%),
+    linear-gradient(165deg, color-mix(in srgb, var(--vermillion) 19%, transparent), color-mix(in srgb, var(--vermillion) 8%, transparent));
+  color: var(--vermillion);
+}
+/* 无界选中态：清玻璃 + 主题色字/轮廓光，中心扩散光晕保留 */
+:root[data-palette="wujie"] .chip.active,
+:root[data-palette="wujie"] .level-btn.active,
+:root[data-palette="wujie"] .nav-btn.active .nav-ico {
+  background:
+    radial-gradient(120% 160% at 50% 50%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 64%),
+    linear-gradient(118deg, rgba(255, 255, 255, 0.6) 0%, transparent 44%),
+    linear-gradient(165deg, var(--gl-face-1), color-mix(in srgb, var(--accent) 20%, transparent));
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--gl-edge));
+  color: var(--accent);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+    0 10px 24px -10px rgba(var(--glow-rgb), 0.56);
+}
+:root[data-palette="wujie"] .seg-thumb {
+  background:
+    radial-gradient(120% 160% at 50% 50%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 64%),
+    linear-gradient(165deg, var(--gl-face-1), color-mix(in srgb, var(--accent) 16%, transparent));
+  border-color: color-mix(in srgb, var(--accent) 56%, var(--gl-edge));
+}
+:root[data-palette="wujie"] .seg-track .chip.active { color: var(--accent); }
+/* 无界开关：清玻璃轨道，开=绿光晕玻璃（无实绿填充） */
+:root[data-palette="wujie"] .switch.on {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.5) 0%, transparent 44%),
+    linear-gradient(165deg, color-mix(in srgb, var(--ok) 34%, transparent), color-mix(in srgb, var(--ok) 17%, transparent));
+  border-color: color-mix(in srgb, var(--ok) 62%, var(--gl-edge));
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 color-mix(in srgb, var(--ok) 54%, transparent),
+    0 8px 20px -9px color-mix(in srgb, var(--ok) 52%, transparent);
+}
+:root[data-palette="wujie"] .switch::before { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, #34c759 30%, transparent), transparent 72%); }
+/* 无界触摸：清玻璃随 --press 亮起，松开回静置玻璃态（不消散成透明） */
+:root[data-palette="wujie"] .btn[data-touching="1"],
+:root[data-palette="wujie"] .chip[data-touching="1"],
+:root[data-palette="wujie"] .opt[data-touching="1"],
+:root[data-palette="wujie"] .audio-btn[data-touching="1"],
+:root[data-palette="wujie"] .icon-btn[data-touching="1"],
+:root[data-palette="wujie"] .level-btn[data-touching="1"],
+:root[data-palette="wujie"] .nav-btn .nav-ico[data-touching="1"],
+:root[data-palette="wujie"] .search-entry[data-touching="1"],
+:root[data-palette="wujie"] .theme-card[data-touching="1"] {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, calc(0.42 + var(--press, 0) * 0.34)) 0%, transparent 46%),
+    linear-gradient(165deg,
+      color-mix(in srgb, var(--gl-face-1) calc(72% + var(--press, 0) * 28%), transparent),
+      color-mix(in srgb, var(--accent) calc(10% + var(--press, 0) * 22%), transparent));
+}
+:root[data-palette="wujie"] .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost)[data-touching="1"] {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, calc(0.5 + var(--press, 0) * 0.34)) 0%, transparent 46%),
+    linear-gradient(165deg,
+      color-mix(in srgb, var(--gl-face-1) calc(66% + var(--press, 0) * 34%), transparent),
+      color-mix(in srgb, var(--accent) calc(16% + var(--press, 0) * 26%), transparent));
+}
+:root[data-palette="wujie"] .btn.danger[data-touching="1"],
+:root[data-palette="wujie"] .btn.danger-ghost[data-touching="1"],
+:root[data-palette="wujie"] .unknown-toggle[data-touching="1"] {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, calc(0.46 + var(--press, 0) * 0.3)) 0%, transparent 46%),
+    linear-gradient(165deg,
+      color-mix(in srgb, var(--vermillion) calc(18% + var(--press, 0) * 24%), transparent),
+      color-mix(in srgb, var(--vermillion) calc(9% + var(--press, 0) * 14%), transparent));
+}
+:root[data-palette="wujie"] .btn:active,
+:root[data-palette="wujie"] .chip:active,
+:root[data-palette="wujie"] .opt:active,
+:root[data-palette="wujie"] .audio-btn:active,
+:root[data-palette="wujie"] .icon-btn:active {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.72) 0%, transparent 46%),
+    linear-gradient(165deg, var(--gl-face-1), color-mix(in srgb, var(--accent) 24%, transparent));
+}
+
+/* 无 backdrop-filter 的旧 WebView 兜底：面更实，界限仍分明 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .card, .glass-card, .flashcard, .bank-cat-card, .theme-card,
+  .bottomnav, .modal-card, .detail-page {
+    background: linear-gradient(165deg, color-mix(in srgb, var(--surface) 88%, transparent), color-mix(in srgb, var(--surface) 78%, transparent));
+  }
+  .btn.secondary, .glass-btn, .chip, .opt, .search-entry {
+    background: linear-gradient(165deg, color-mix(in srgb, var(--surface) 86%, transparent), color-mix(in srgb, var(--surface) 72%, transparent));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card, .glass-card, .flashcard, .bank-cat-card, .theme-card,
+  .bottomnav, .modal-card, .detail-page, .btn, .chip, .opt {
+    transition: none;
+  }
+}
+
+/* v1.32 自检修正：无界旧安全网（:root[data-palette] 权重）盖过
+   单类玻璃规则，发音钮/图标钮/小胶囊/分段轨道/导航岛/主题卡
+   在无界下仍透明——逐项以同权重补回清玻璃面；进度卡改玻璃。 */
+.session-progress {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 34%),
+    linear-gradient(165deg, var(--gl-card-1), var(--gl-card-2) 56%, var(--gl-card-3));
+  -webkit-backdrop-filter: blur(14px) saturate(1.65);
+  backdrop-filter: blur(14px) saturate(1.65);
+  border: 1px solid var(--gl-edge);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 0 0 30px -12px var(--gl-inner),
+    0 16px 38px -12px var(--gl-shadow);
+}
+:root[data-palette="wujie"] .chip,
+:root[data-palette="wujie"] .audio-btn,
+:root[data-palette="wujie"] .icon-btn,
+:root[data-palette="wujie"] .net-resync,
+:root[data-palette="wujie"] .opt,
+:root[data-palette="wujie"] .easy-btn,
+:root[data-palette="wujie"] .word-chip,
+:root[data-palette="wujie"] .search-entry,
+:root[data-palette="wujie"] .flame-entry,
+:root[data-palette="wujie"] .text-btn,
+:root[data-palette="wujie"] .article-word-close,
+:root[data-palette="wujie"] .btn.secondary,
+:root[data-palette="wujie"] .glass-btn {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.62) 0%, transparent 44%),
+    linear-gradient(165deg, var(--gl-face-1), var(--gl-face-2) 58%, var(--gl-face-3));
+  border: 1px solid color-mix(in srgb, var(--dim) 30%, var(--gl-edge));
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 1px 0 0 var(--gl-inner),
+    inset -1px 0 0 var(--gl-inner),
+    inset 0 -14px 22px -16px var(--gl-bottom),
+    0 10px 24px -10px var(--gl-shadow),
+    0 3px 8px -3px var(--gl-shadow-soft);
+  color: var(--text);
+}
+:root[data-palette="wujie"] .chip,
+:root[data-palette="wujie"] .audio-btn,
+:root[data-palette="wujie"] .icon-btn,
+:root[data-palette="wujie"] .net-resync,
+:root[data-palette="wujie"] .easy-btn,
+:root[data-palette="wujie"] .flame-entry {
+  -webkit-backdrop-filter: blur(8px) saturate(1.65);
+  backdrop-filter: blur(8px) saturate(1.65);
+}
+:root[data-palette="wujie"] .opt,
+:root[data-palette="wujie"] .btn.secondary,
+:root[data-palette="wujie"] .search-entry {
+  -webkit-backdrop-filter: blur(10px) saturate(1.7);
+  backdrop-filter: blur(10px) saturate(1.7);
+}
+:root[data-palette="wujie"] .easy-btn { color: var(--dim); padding: 8px 18px; border-radius: 999px; }
+:root[data-palette="wujie"] .search-entry { color: color-mix(in srgb, var(--text) 68%, var(--dim)); }
+:root[data-palette="wujie"] .flame-entry { color: #d9480f; }
+:root[data-palette="wujie"][data-theme="dark"] .flame-entry { color: #ffa94d; }
+:root[data-palette="wujie"] .text-btn { color: var(--accent); padding: 6px 14px; }
+:root[data-palette="wujie"] .unknown-toggle {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.58) 0%, transparent 44%),
+    linear-gradient(165deg, var(--gl-face-1), var(--gl-face-2) 58%, var(--gl-face-3));
+  -webkit-backdrop-filter: blur(12px) saturate(1.7);
+  backdrop-filter: blur(12px) saturate(1.7);
+  border: 1px solid color-mix(in srgb, var(--dim) 34%, var(--gl-edge));
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 10px 24px -10px var(--gl-shadow);
+  color: var(--dim);
+}
+:root[data-palette="wujie"] .unknown-toggle.selected {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.52) 0%, transparent 44%),
+    linear-gradient(165deg, color-mix(in srgb, var(--vermillion) 28%, transparent), color-mix(in srgb, var(--vermillion) 15%, transparent));
+  border-color: color-mix(in srgb, var(--vermillion) 64%, var(--gl-edge));
+  color: var(--vermillion);
+}
+:root[data-palette="wujie"] .bottomnav,
+:root[data-palette="wujie"] .seg-track,
+:root[data-palette="wujie"] .level-switch,
+:root[data-palette="wujie"] .streak-pill {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 38%),
+    linear-gradient(170deg, var(--gl-card-1), var(--gl-card-2) 58%, var(--gl-card-3));
+  -webkit-backdrop-filter: blur(18px) saturate(1.75);
+  backdrop-filter: blur(18px) saturate(1.75);
+  border: 1px solid color-mix(in srgb, var(--dim) 24%, var(--gl-edge));
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 0 0 28px -12px var(--gl-inner),
+    0 20px 44px -14px var(--gl-shadow),
+    0 5px 14px -4px var(--gl-shadow-soft);
+}
+:root[data-palette="wujie"] .seg-track .chip {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--dim);
+}
+:root[data-palette="wujie"] .seg-track .chip.active {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--accent);
+}
+:root[data-palette="wujie"] .theme-card {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 36%),
+    linear-gradient(165deg, var(--gl-card-1), var(--gl-card-2) 58%, var(--gl-card-3));
+  -webkit-backdrop-filter: blur(12px) saturate(1.65);
+  backdrop-filter: blur(12px) saturate(1.65);
+  border: 1px solid color-mix(in srgb, var(--dim) 24%, var(--gl-edge));
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 12px 28px -12px var(--gl-shadow);
+}
+:root[data-palette="wujie"] .theme-card.selected {
+  border-color: color-mix(in srgb, var(--accent) 66%, var(--gl-edge));
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 72%, transparent),
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 14px 32px -12px rgba(var(--glow-rgb), 0.5);
+}
+:root[data-palette="wujie"] .settings-entry,
+:root[data-palette="wujie"] .legal-entry,
+:root[data-palette="wujie"] .suggest-row,
+:root[data-palette="wujie"] .dict-row {
+  background: linear-gradient(165deg, var(--gl-face-3), transparent 74%);
+  border-radius: 18px;
+}
+:root[data-palette="wujie"] .switch {
+  background: linear-gradient(165deg, var(--gl-face-1), var(--gl-face-2));
+  -webkit-backdrop-filter: blur(8px) saturate(1.65);
+  backdrop-filter: blur(8px) saturate(1.65);
+  border: 1px solid color-mix(in srgb, var(--dim) 30%, var(--gl-edge));
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 8px 20px -9px var(--gl-shadow);
+}
+:root[data-palette="wujie"] .switch.on .switch-knob {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), color-mix(in srgb, var(--ok) 62%, #ffffff));
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1.5px 0 color-mix(in srgb, var(--ok) 58%, transparent),
+    0 3px 10px color-mix(in srgb, var(--ok) 46%, transparent);
+}
+:root[data-palette="wujie"] .opt.correct {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.56) 0%, transparent 44%),
+    linear-gradient(165deg, color-mix(in srgb, var(--ok) 30%, transparent), color-mix(in srgb, var(--ok) 15%, transparent));
+  border-color: color-mix(in srgb, var(--ok) 64%, var(--gl-edge));
+  color: var(--ok);
+}
+:root[data-palette="wujie"] .opt.wrong {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.56) 0%, transparent 44%),
+    linear-gradient(165deg, color-mix(in srgb, var(--vermillion) 28%, transparent), color-mix(in srgb, var(--vermillion) 14%, transparent));
+  border-color: color-mix(in srgb, var(--vermillion) 62%, var(--gl-edge));
+  color: var(--vermillion);
+}
+/* v1.32 禁用态：玻璃面保留、文字可读（不靠全透明表达禁用） */
+.btn:disabled { opacity: 0.62; }
