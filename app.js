@@ -173,7 +173,7 @@
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.31';
+  var APP_VERSION = '1.32';
   var DICT_WORD_COUNT = 36976; // 英汉词典（data/dict.js，ECDICT 裁剪 + v1.28 俚语/口语/网络用语扩充）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -1842,7 +1842,7 @@
     /* 无界玻璃（v1.27 第六主题）：按钮静置无背景填充，只有文字/图标与
        极淡轮廓光；触摸时 ColorOS 玻璃材质显形、松开消散。材质全在
        style.css :root[data-palette="wujie"] 段，色卡为清透玻璃虹彩。 */
-    { id: 'wujie', name: '无界玻璃', desc: '按钮无背景 · 触摸显形', stops: ['#ffffff', '#dbeafe', '#bae6fd', '#e0e7ff', '#fae8ff', '#ccfbf1', '#eff6ff'] }
+    { id: 'wujie', name: '无界玻璃', desc: '清玻璃 · 无实色填充', stops: ['#ffffff', '#dbeafe', '#bae6fd', '#e0e7ff', '#fae8ff', '#ccfbf1', '#eff6ff'] }
   ];
   function isPaletteId(id) {
     return PALETTES.some(function (p) { return p.id === id; });
@@ -2584,7 +2584,7 @@
       '<button class="switch' + (skipSplashOn ? ' on' : '') + '" id="switch-skip-splash" type="button" role="switch" aria-checked="' + (skipSplashOn ? 'true' : 'false') + '" aria-label="跳过开屏动画"><span class="switch-knob"></span></button></div>' +
       '<div class="setting-row-main" style="margin-top:16px">' + tileHtml('palette', 'pink') +
       '<div><div class="setting-title">主题颜色</div>' +
-      '<div class="setting-desc">换一套主题，按钮的液体流光也会跟着换；无界玻璃的按钮没有背景，摸上去才显形</div></div></div>' +
+      '<div class="setting-desc">换一套主题，按钮的液体流光也会跟着换；无界玻璃是清玻璃、无实色填充，其余主题是主题色玻璃</div></div></div>' +
       '<div class="theme-grid">' + themeCardsHtml + '</div></div>' +
       '<div class="card settings-entry-card legal-entry-card">' +
       LEGAL_PAGES.map(function (pg) {
