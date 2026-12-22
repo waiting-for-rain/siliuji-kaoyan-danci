@@ -176,6 +176,7 @@ fun similarWords(data: AppData, word: String): List<WordEntry> {
 
 // ---- 发音：单路 + 代次令牌，美→英，TTS 兜底 ----
 object Audio {
+    var enabled = true // 自检时关闭，避免测试环境联网发音干扰布局时序
     private var player: MediaPlayer? = null
     private var tts: TextToSpeech? = null
     private var gen = 0
@@ -191,10 +192,12 @@ object Audio {
         try { tts?.stop() } catch (e: Exception) { }
     }
     fun playBoth(ctx: Context, word: String) {
+        if (!enabled) return
         val g = ++gen
         playOne(ctx, word, 2, g) { ok -> if (g == gen) playOne(ctx, word, 1, g) { } }
     }
     fun playSingle(ctx: Context, word: String, type: Int) {
+        if (!enabled) return
         val g = ++gen; playOne(ctx, word, type, g) { }
     }
     private fun playOne(ctx: Context, word: String, type: Int, g: Int, done: (Boolean) -> Unit) {
