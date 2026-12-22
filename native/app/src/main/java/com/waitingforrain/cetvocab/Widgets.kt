@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,7 +56,7 @@ fun GhostBtn(ui: Ui, text: String, modifier: Modifier = Modifier, enabled: Boole
 }
 @Composable
 fun CircleBtn(ui: Ui, label: String, size: Int = 52, hapticsOn: Boolean = true, onClick: () -> Unit) {
-    LiquidSurface(ui, Modifier.size(size.dp), radius = 999.dp, hapticsOn = hapticsOn, onClick = onClick) {
+    LiquidSurface(ui, Modifier.size(size.dp).testTag("circle-$label"), radius = 999.dp, hapticsOn = hapticsOn, onClick = onClick) {
         Text(label, fontSize = 20.sp, color = ui.ink, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -78,7 +79,7 @@ fun Chip(ui: Ui, text: String, selected: Boolean, hapticsOn: Boolean = true, onC
 }
 @Composable
 fun SwitchPill(ui: Ui, on: Boolean, hapticsOn: Boolean = true, onToggle: () -> Unit) {
-    LiquidSurface(ui, Modifier.size(width = 56.dp, height = 32.dp), radius = 999.dp,
+    LiquidSurface(ui, Modifier.size(width = 56.dp, height = 32.dp).testTag("switch-pill"), radius = 999.dp,
         bgColor = if (on) ui.green else if (ui.dark) Color.White.copy(alpha = 0.18f)
                   else Color.Black.copy(alpha = 0.14f),
         hapticsOn = hapticsOn, onClick = onToggle) {
@@ -91,4 +92,28 @@ fun SwitchPill(ui: Ui, on: Boolean, hapticsOn: Boolean = true, onToggle: () -> U
 @Composable
 fun DividerLine(ui: Ui) {
     Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.7.dp).background(ui.divider))
+}
+
+// 芯片分行：不用 FlowRow（其测量缓存与滚动列/异步内容变更相撞时
+// 曾出现 LayoutNode detached 崩溃），按估算字符宽分行，普通 Row/Column。
+@Composable
+fun WrapChips(labels: List<String>, maxCharsPerRow: Int = 26,
+              chip: @Composable (String) -> Unit) {
+    val rows = ArrayList<List<String>>()
+    var cur = ArrayList<String>(); var curLen = 0
+    for (label in labels) {
+        val len = label.length + 4
+        if (cur.isNotEmpty() && curLen + len > maxCharsPerRow) {
+            rows.add(cur); cur = ArrayList(); curLen = 0
+        }
+        cur.add(label); curLen += len
+    }
+    if (cur.isNotEmpty()) rows.add(cur)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { chip(it) }
+            }
+        }
+    }
 }
