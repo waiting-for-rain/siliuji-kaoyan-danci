@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -181,15 +182,11 @@ fun ArticleSection(ui: Ui, data: AppData, holder: Holder) {
             Text("点文中任意单词看发音和释义", fontSize = 12.sp, color = ui.muted)
             if (targets.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    targets.sorted().forEach { w ->
-                        LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
-                            onClick = { holder.articleWord = w; holder.bump() }) {
-                            Text(w, fontFamily = PrintFont, fontSize = 13.sp, color = ui.ink,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) }
-                    }
+                WrapChips(targets.sorted(), maxCharsPerRow = 34) { w ->
+                    LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
+                        onClick = { holder.articleWord = w; holder.bump() }) {
+                        Text(w, fontFamily = PrintFont, fontSize = 13.sp, color = ui.ink,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) }
                 }
             }
             val trans = art.opt("translation")
@@ -347,6 +344,7 @@ fun Splash(onDone: () -> Unit) {
 // ---------- 搜索 ----------
 @Composable
 fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
+    val focusManager = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Array<String>>>(emptyList()) }
     LaunchedEffect(query) {
@@ -385,6 +383,7 @@ fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
                     val e = WordEntry(row[0], row[1], "", row[2])
                     LiquidSurface(ui, Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         radius = 20.dp, hapticsOn = hapticsOn(data), onClick = {
+                            focusManager.clearFocus()
                             holder.detailStack.add(resolveEntry(data, row[0]) to
                                 "full|${data.currentBank().progKey}"); holder.bump() }) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
