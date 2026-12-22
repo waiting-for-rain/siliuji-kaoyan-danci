@@ -5,12 +5,15 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,8 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontFamily
@@ -80,13 +82,22 @@ fun LiquidSurface(
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    var pressed by remember { mutableStateOf(false) }
+    // v1.35 修复：点击判定改走标准 clickable（与滚动/祖先 clickable 正确仲裁，
+    // 子按钮优先、滚动可取消点击）；形变只在 Initial pass 观察触点、不消费事件。
+    // 旧实现 awaitFirstDown(requireUnconsumed=true) 被祖先 clickable（弹窗卡片/
+    // 背词提示卡）先消费 down 后永远等不到点击，弹窗按钮点不动、整页被弹窗挡死。
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     var drag by remember { mutableStateOf(Offset.Zero) }
     var sizePx by remember { mutableStateOf(Offset(1f, 1f)) }
     val press by animateFloatAsState(if (pressed) 1f else 0f,
         spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium), label = "press")
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
+    LaunchedEffect(pressed) {
+        if (pressed && enabled && hapticsOn)
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (!pressed && drag != Offset.Zero) drag = Offset.Zero
+    }
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -110,30 +121,19 @@ fun LiquidSurface(
                 if (!enabled) return@pointerInput
                 awaitPointerEventScope {
                     while (true) {
-                        val down = awaitFirstDown()
-                        sizePx = Offset(size.width.toFloat(), size.height.toFloat())
-                        pressed = true
-                        drag = down.position - Offset(size.width / 2f, size.height / 2f)
-                        if (hapticsOn) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        var up = false; var cancelled = false
-                        while (!up && !cancelled) {
-                            val ev = awaitPointerEvent()
-                            val ch = ev.changes.firstOrNull { it.id == down.id }
-                            if (ch == null) { cancelled = true; break }
-                            if (!ch.pressed) { up = true
-                                drag = ch.position - Offset(size.width / 2f, size.height / 2f)
-                            } else {
-                                drag = ch.position - Offset(size.width / 2f, size.height / 2f)
-                                if (ch.positionChange() != Offset.Zero) ch.consume()
-                            }
-                        }
-                        val inside = abs(drag.x) <= size.width / 2f + with(density) { 24.dp.toPx() } &&
-                            abs(drag.y) <= size.height / 2f + with(density) { 24.dp.toPx() }
-                        pressed = false; drag = Offset.Zero
-                        if (up && inside) onClick()
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        val ch = ev.changes.firstOrNull() ?: continue
+                        val sp = Offset(size.width.toFloat(), size.height.toFloat())
+                        if (sp != sizePx) sizePx = sp
+                        val d = if (ch.pressed)
+                            ch.position - Offset(size.width / 2f, size.height / 2f)
+                        else Offset.Zero
+                        if (d != drag) drag = d
                     }
                 }
-            },
+            }
+            .clickable(interactionSource = interaction, indication = null,
+                enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         // 按下压暗层 + 触点光
