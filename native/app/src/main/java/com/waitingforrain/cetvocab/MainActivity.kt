@@ -45,12 +45,13 @@ class MainActivity : ComponentActivity() {
             val prefDark = when (data.prefs.optString("cet-theme")) {
                 "dark" -> true; "light" -> false; else -> null }
             val dark = darkOverride ?: prefDark ?: systemDark
-            val v = holder.version
             Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF0A0A0E) else Color(0xFFF2F2F4))) {
+                // 在 Box 内容作用域内读 version 并订阅，否则 bump 后 when 不重组（开屏卡死）
+                val v = holder.version
                 when {
                     !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("正在准备词库…", color = if (dark) Color.White else Color.Black) }
-                    !holder.splashDone && data.prefs.optString("cet-skip-splash") != "on" ->
+                    v >= 0 && !holder.splashDone && data.prefs.optString("cet-skip-splash") != "on" ->
                         Splash { holder.splashDone = true; holder.bump() }
                     else -> AppRoot(data, holder, dark) {
                         val next = !dark
