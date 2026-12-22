@@ -138,12 +138,10 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
                             val segs = assoc.optJSONArray("segments")
                             if (segs != null && segs.length() > 0) {
                                 Spacer(Modifier.height(8.dp))
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    for (i in 0 until segs.length()) {
-                                        val s = segs.optJSONObject(i) ?: continue
-                                        Badge(ui, s.optString("letters") + " · " + s.optString("association"), ui.accent)
-                                    } } }
+                                WrapChips((0 until segs.length()).mapNotNull { i ->
+                                    segs.optJSONObject(i)?.let {
+                                        it.optString("letters") + " · " + it.optString("association") } },
+                                    maxCharsPerRow = 30) { label -> Badge(ui, label, ui.accent) } }
                         }
                         is String -> if (assoc.isNotEmpty()) Text(assoc, fontSize = 15.sp, color = ui.ink)
                             else Text("暂无。", color = ui.muted)
@@ -188,10 +186,9 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
                         Text((g.optString("pos") + " " + g.optString("tran")).trim(),
                             fontSize = 14.sp, color = ui.muted, modifier = Modifier.padding(top = 6.dp))
                         val ws = g.optJSONArray("words")
-                        if (ws != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(top = 6.dp)) {
-                            for (i in 0 until ws.length()) WordChip(ui, data, ws.optString(i), ::openWord)
+                        if (ws != null) Box(Modifier.padding(top = 6.dp)) {
+                            WrapChips((0 until ws.length()).map { ws.optString(it) }
+                                .filter { it.isNotEmpty() }) { w -> WordChip(ui, data, w, ::openWord) }
                         }
                     }
                 }
@@ -202,9 +199,7 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
         GlassCard(ui) {
             val sim = remember(entry.word) { similarWords(data, entry.word) }
             if (sim.isEmpty()) Text("暂无拼写相近的词。", color = ui.muted)
-            else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                sim.forEach { WordChip(ui, data, it.word, ::openWord) } }
+            else WrapChips(sim.map { it.word }) { w -> WordChip(ui, data, w, ::openWord) }
         }
 
         SectionTitle(ui, "反义词", hapticsOn = hapticsOn(data))
@@ -212,9 +207,7 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             when {
                 !antLoaded -> Text("正在加载…", color = ui.muted)
                 antonyms.isNullOrEmpty() -> Text("暂无。", color = ui.muted)
-                else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    antonyms!!.forEach { WordChip(ui, data, it, ::openWord) } }
+                else -> WrapChips(antonyms!!) { w -> WordChip(ui, data, w, ::openWord) }
             }
         }
 
