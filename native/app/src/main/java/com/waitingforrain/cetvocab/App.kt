@@ -34,6 +34,11 @@ import kotlin.math.roundToInt
 
 @Composable
 fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Unit) {
+    // v1.35 修复（页面点不动真根因）：必须在 AppRoot 作用域内读 holder.version 订阅状态。
+    // 旧版只在 MainActivity 的 Box 外读，Box 的 content lambda 捕获不变被 Compose 跳过，
+    // bump 后界面永不重组：开屏不消失、点什么都没反应。
+    val versionTick = holder.version
+    if (versionTick < 0) return
     val palette = PALETTES.firstOrNull { it.id == data.prefs.optString("cet-palette") } ?: PALETTES[0]
     val ui = Ui(palette, dark)
     // 光场背景
