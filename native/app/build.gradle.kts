@@ -24,8 +24,8 @@ android {
         applicationId = "com.waitingforrain.cetvocab"
         minSdk = 23
         targetSdk = 35
-        versionCode = 37
-        versionName = "1.34"
+        versionCode = 38
+        versionName = "1.35"
     }
 
     signingConfigs {
@@ -61,6 +61,14 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("robolectric.offline", "false")
+            }
+        }
+    }
 }
 
 dependencies {
@@ -70,4 +78,10 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.material3)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
