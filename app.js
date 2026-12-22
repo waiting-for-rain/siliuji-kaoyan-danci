@@ -173,7 +173,7 @@
   var MAX_STAGE = 6;
   var STAGE_LABELS = ['当天', '1 天', '2 天', '4 天', '7 天', '15 天', '30 天'];
   var QUIZ_SIZE = 10;
-  var APP_VERSION = '1.32';
+  var APP_VERSION = '1.33';
   var DICT_WORD_COUNT = 36976; // 英汉词典（data/dict.js，ECDICT 裁剪 + v1.28 俚语/口语/网络用语扩充）词条数，与数据文件保持一致
 
   /* ---------- 小工具 ---------- */
@@ -1842,7 +1842,7 @@
     /* 无界玻璃（v1.27 第六主题）：按钮静置无背景填充，只有文字/图标与
        极淡轮廓光；触摸时 ColorOS 玻璃材质显形、松开消散。材质全在
        style.css :root[data-palette="wujie"] 段，色卡为清透玻璃虹彩。 */
-    { id: 'wujie', name: '无界玻璃', desc: '清玻璃 · 无实色填充', stops: ['#ffffff', '#dbeafe', '#bae6fd', '#e0e7ff', '#fae8ff', '#ccfbf1', '#eff6ff'] }
+    { id: 'wujie', name: '无界玻璃', desc: '视频同款 · 白磨砂玻璃', stops: ['#ffffff', '#dbeafe', '#bae6fd', '#e0e7ff', '#fae8ff', '#ccfbf1', '#eff6ff'] }
   ];
   function isPaletteId(id) {
     return PALETTES.some(function (p) { return p.id === id; });
@@ -2151,6 +2151,20 @@
   /* ---------- 视图切换 ---------- */
   var currentView = 'today';
   var app = document.getElementById('app');
+  /* v1.33 Dock 圆钮上下文（仿视频：照片页圆钮变功能钮、创作页无圆钮）：
+     今日/词库右圆钮=设置（调节图标），刷题右圆钮=生疏复习（感叹图标），
+     我的页左右圆钮收起、中央胶囊居中（设置入口就在本页）。左圆钮恒为查单词。 */
+  function syncDockContext(name) {
+    var right = document.getElementById('dock-settings');
+    if (!right) return;
+    if (name === 'quiz') {
+      right.setAttribute('aria-label', '复习生疏词');
+      right.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4L2.8 20h18.4Z"/><path d="M12 10v4.4"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor"/></svg>';
+    } else {
+      right.setAttribute('aria-label', '设置');
+      right.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h9M17.5 8H20M4 16h3.5M12 16h8"/><circle cx="15" cy="8" r="2.4"/><circle cx="9.5" cy="16" r="2.4"/></svg>';
+    }
+  }
   function showView(name, resetBank, slide) {
     stopAudio();
     if (name !== 'today') stopArticlePolling(); // 切走今日页停短文轮询，回今日页再恢复
@@ -2159,6 +2173,8 @@
     closeFlamePopup();
     closeAllWordDetails();
     currentView = name;
+    document.body.setAttribute('data-view', name);
+    syncDockContext(name);
     if (name === 'bank' && resetBank) {
       bankCategoryId = null;
       bankFilter = 'all';
@@ -2276,6 +2292,7 @@
         '</div>';
     }
     app.innerHTML =
+      '<h2>今日</h2>' +
       /* 今日页顶部查词入口（v1.18）：只是入口，点开进入独立全屏搜索界面，
          不在主页展开结果；输入时在搜索界面里实时联想。 */
       '<div class="card today-dict-card">' +
@@ -2584,7 +2601,7 @@
       '<button class="switch' + (skipSplashOn ? ' on' : '') + '" id="switch-skip-splash" type="button" role="switch" aria-checked="' + (skipSplashOn ? 'true' : 'false') + '" aria-label="跳过开屏动画"><span class="switch-knob"></span></button></div>' +
       '<div class="setting-row-main" style="margin-top:16px">' + tileHtml('palette', 'pink') +
       '<div><div class="setting-title">主题颜色</div>' +
-      '<div class="setting-desc">换一套主题，按钮的液体流光也会跟着换；无界玻璃是清玻璃、无实色填充，其余主题是主题色玻璃</div></div></div>' +
+      '<div class="setting-desc">换一套主题，按钮的液体流光也会跟着换；无界玻璃是视频同款白磨砂玻璃，其余主题是主题色玻璃</div></div></div>' +
       '<div class="theme-grid">' + themeCardsHtml + '</div></div>' +
       '<div class="card settings-entry-card legal-entry-card">' +
       LEGAL_PAGES.map(function (pg) {
@@ -4581,6 +4598,23 @@
   document.getElementById('btn-cet4').addEventListener('click', function () { setLevel('cet4'); });
   document.getElementById('btn-cet6').addEventListener('click', function () { setLevel('cet6'); });
   document.getElementById('btn-theme').addEventListener('click', function () { toggleTheme(); });
+  /* v1.33 图集式悬浮 Dock：左圆钮查单词、右圆钮进设置，顶栏搜索圆钮同左圆钮；
+     都是现有入口的快捷位，原入口（今日页搜索框/词库词典卡/我的页设置行）保留 */
+  function openSearchFromHere() { openSearch(currentView === 'bank' ? 'bank' : 'today'); }
+  var dockSearch = document.getElementById('dock-search');
+  if (dockSearch) dockSearch.addEventListener('click', openSearchFromHere);
+  var topSearch = document.getElementById('btn-top-search');
+  if (topSearch) topSearch.addEventListener('click', openSearchFromHere);
+  var dockSettings = document.getElementById('dock-settings');
+  if (dockSettings) dockSettings.addEventListener('click', function () {
+    if (currentView === 'quiz') {
+      if (bankCounts().unfamiliar > 0) startUnfamiliarReview();
+      else toast('还没有生疏词，先背一组新词吧');
+      return;
+    }
+    if (currentView !== 'me') showView('me');
+    renderSettings();
+  });
   $all('.nav-btn').forEach(function (b) {
     b.addEventListener('click', function () {
       var target = b.getAttribute('data-view');
