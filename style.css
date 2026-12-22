@@ -4242,3 +4242,648 @@ input[type="search"]:focus {
 }
 /* v1.32 禁用态：玻璃面保留、文字可读（不靠全透明表达禁用） */
 .btn:disabled { opacity: 0.62; }
+
+/* ================================================================
+   v1.33 图集式 UI 重做（用户截图：ColorOS 相册「图集」页）
+   浅灰近白底、大标题粗黑左上、右上圆形白玻璃钮、分区粗标题行
+   +蓝色文字操作、大圆角无边框卡片（标题居中粗字+灰色计数）、
+   底部悬浮 Dock（左圆钮查单词/中央胶囊玻璃条/右圆钮设置，
+   内容从下滚过）、留白大、层级靠字重字号、蓝色只作链接强调。
+   六主题保留：五主题底色收成近白灰、只留极淡主题色光晕与
+   主按钮液体流光；无界玻璃同一清玻璃面；深色=深灰底+深玻璃。
+   只动呈现层：判定/存储/短文/释义零改动，v1.31 本体液态
+   形变（轮廓内、无外挂隆起体）与滑选原样保留。
+   ================================================================ */
+:root {
+  --bg: #f2f3f5;
+  --text: #14161a;
+  --dim: #8a8f98;
+  --link-blue: #2f6bff;
+  --dock-face-1: rgba(255, 255, 255, 0.72);
+  --dock-face-2: rgba(255, 255, 255, 0.46);
+  --dock-edge: rgba(255, 255, 255, 0.9);
+  --dock-shadow: rgba(20, 24, 34, 0.16);
+  --card-face-1: rgba(255, 255, 255, 0.86);
+  --card-face-2: rgba(255, 255, 255, 0.68);
+  --inset-face: rgba(20, 24, 34, 0.045);
+}
+[data-theme="dark"] {
+  --bg: #16181c;
+  --text: #f2f3f5;
+  --dim: #9ba0a6;
+  --link-blue: #5b8cff;
+  --dock-face-1: rgba(52, 55, 62, 0.66);
+  --dock-face-2: rgba(38, 40, 46, 0.52);
+  --dock-edge: rgba(255, 255, 255, 0.22);
+  --dock-shadow: rgba(0, 0, 0, 0.55);
+  --card-face-1: rgba(255, 255, 255, 0.10);
+  --card-face-2: rgba(255, 255, 255, 0.055);
+  --inset-face: rgba(255, 255, 255, 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #16181c;
+    --text: #f2f3f5;
+    --dim: #9ba0a6;
+    --link-blue: #5b8cff;
+    --dock-face-1: rgba(52, 55, 62, 0.66);
+    --dock-face-2: rgba(38, 40, 46, 0.52);
+    --dock-edge: rgba(255, 255, 255, 0.22);
+    --dock-shadow: rgba(0, 0, 0, 0.55);
+    --card-face-1: rgba(255, 255, 255, 0.10);
+    --card-face-2: rgba(255, 255, 255, 0.055);
+    --inset-face: rgba(255, 255, 255, 0.06);
+  }
+}
+
+/* 背景：浅灰近白，只留一层极淡主题色日光供玻璃折射 */
+.page-aurora {
+  background:
+    radial-gradient(640px 380px at 14% -8%, color-mix(in srgb, var(--sky) 13%, transparent), transparent 70%),
+    radial-gradient(560px 420px at 104% 16%, rgba(var(--blob-b-rgb), 0.09), transparent 72%),
+    radial-gradient(620px 460px at -10% 78%, rgba(var(--blob-c-rgb), 0.08), transparent 74%),
+    linear-gradient(180deg, #f6f7f9, var(--bg) 42%, #eef0f3);
+}
+[data-theme="dark"] .page-aurora {
+  background:
+    radial-gradient(640px 380px at 14% -8%, color-mix(in srgb, var(--sky) 16%, transparent), transparent 70%),
+    radial-gradient(560px 420px at 104% 16%, rgba(var(--blob-b-rgb), 0.12), transparent 72%),
+    linear-gradient(180deg, #1b1d22, var(--bg) 46%, #121317);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .page-aurora {
+    background:
+      radial-gradient(640px 380px at 14% -8%, color-mix(in srgb, var(--sky) 16%, transparent), transparent 70%),
+      radial-gradient(560px 420px at 104% 16%, rgba(var(--blob-b-rgb), 0.12), transparent 72%),
+      linear-gradient(180deg, #1b1d22, var(--bg) 46%, #121317);
+  }
+}
+
+/* 顶栏：去横条，圆形白玻璃钮浮在右上（搜索/深浅色），
+   打卡与级别胶囊同为白玻璃；内容滚过靠渐进模糊边缘 */
+.topbar {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
+  padding-bottom: 2px;
+}
+.top-actions { gap: 10px; }
+.icon-btn {
+  width: 46px;
+  height: 46px;
+  font-size: 19px;
+  color: var(--text);
+  background: linear-gradient(165deg, var(--dock-face-1), var(--dock-face-2));
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+  border: 1px solid var(--dock-edge);
+  box-shadow: inset 0 1px 0 var(--gl-top), 0 8px 22px -8px var(--dock-shadow);
+}
+.streak-pill, .level-switch {
+  height: 46px;
+  margin-top: 0;
+  align-items: center;
+  background: linear-gradient(165deg, var(--dock-face-1), var(--dock-face-2));
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+  border: 1px solid var(--dock-edge);
+  box-shadow: inset 0 1px 0 var(--gl-top), 0 8px 22px -8px var(--dock-shadow);
+}
+.streak-pill { padding: 0 14px; font-size: 12.5px; }
+.level-switch { padding: 3px; }
+.level-btn { height: 100%; padding: 0 16px; font-size: 13px; }
+
+/* 主体与大标题：留白放大，标题粗黑左上 */
+.app {
+  padding-left: max(18px, env(safe-area-inset-left, 0px));
+  padding-right: max(18px, env(safe-area-inset-right, 0px));
+  padding-top: 6px;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 136px);
+}
+h2 {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: var(--text);
+  margin: 14px 2px 16px;
+}
+.subtitle { font-size: 13px; line-height: 1.65; margin: -8px 2px 18px; }
+
+/* 卡片：大圆角 26、无边框、白玻璃面满铺、轻阴影 */
+.card, .glass-card, .flashcard, .bank-cat-card, .theme-card {
+  border: 0;
+  border-radius: 26px;
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 36%),
+    linear-gradient(165deg, var(--card-face-1), var(--card-face-2));
+  box-shadow:
+    inset 0 1px 0 var(--gl-top),
+    inset 0 -1px 0 var(--gl-bottom),
+    0 12px 30px -14px var(--dock-shadow);
+}
+.card { padding: 20px; margin-bottom: 16px; }
+.flashcard { border-radius: 28px; }
+.modal-card { border-radius: 28px; border: 0; }
+.detail-page { border-radius: 30px; }
+.word-row, .summary-row {
+  border: 0;
+  border-radius: 22px;
+  background: linear-gradient(165deg, var(--card-face-1), var(--card-face-2));
+  box-shadow: inset 0 1px 0 var(--gl-top), 0 10px 24px -14px var(--dock-shadow);
+}
+.stat, .assoc-box {
+  border: 0;
+  border-radius: 20px;
+  background: var(--inset-face);
+  box-shadow: none;
+}
+.opt { border-radius: 20px; }
+
+/* 分区标题行：左粗黑分区名（去图标瓷贴），右蓝色文字操作 */
+.sec-head { gap: 0; margin: 2px 0 14px; justify-content: space-between; }
+.sec-head .tile { display: none; }
+.sec-head h3 { font-size: 20px; font-weight: 800; letter-spacing: 0.01em; color: var(--text); }
+h3 { font-weight: 700; }
+.text-btn, .net-resync {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--link-blue);
+  font-size: 15px;
+  font-weight: 600;
+  padding: 4px 2px;
+}
+:root[data-palette="wujie"] .text-btn,
+:root[data-palette="wujie"] .net-resync {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--link-blue);
+  padding: 4px 2px;
+}
+.net-line { font-size: 12.5px; padding: 2px 4px 10px; }
+.unfamiliar-head .sec-head h3 { font-size: 20px; }
+
+/* 数字层级：粗黑大数字 + 灰色小字标签（卡下标题计数式） */
+.trio-item .num, .stat .num { color: var(--text); font-weight: 800; font-size: 22px; }
+.trio-item .label, .stat .label { color: var(--dim); font-size: 12.5px; margin-top: 3px; }
+.bar-track { height: 7px; background: var(--inset-face); }
+.chip.static {
+  background: var(--inset-face);
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--dim);
+  font-weight: 600;
+}
+
+/* 今日查词入口：灰色搜索框（图集页同款系统搜索形态） */
+.today-dict-card {
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  padding: 0;
+  margin-bottom: 16px;
+}
+.search-entry {
+  width: 100%;
+  border: 0;
+  border-radius: 18px;
+  background: var(--inset-face);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--dim);
+  font-size: 15px;
+  padding: 14px 18px;
+}
+:root[data-palette="wujie"] .search-entry {
+  background: var(--inset-face);
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 词库卡：标题居中粗字 + 灰色小字计数，内容满铺大圆角 */
+.bank-cat-grid { gap: 14px; margin-top: 4px; }
+.bank-cat-card { padding: 20px 14px 16px; }
+.bank-cat-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: 100%;
+}
+.bank-cat-head { justify-content: center; }
+.bank-cat-head .tile, .bank-cat-arrow { display: none; }
+.bank-cat-name { font-size: 17px; font-weight: 800; color: var(--text); }
+.bank-cat-count { margin-top: 5px; font-size: 14px; font-weight: 500; color: var(--dim); }
+.bank-cat-count small { font-size: 13px; color: var(--dim); }
+.bank-cat-desc { margin-top: 10px; font-size: 12px; line-height: 1.6; }
+.bank-cat-tags { justify-content: center; margin-top: 12px; }
+.bank-cat-switch { margin-top: 14px; border-radius: 999px; }
+.dict-cat-card { margin-top: 14px; }
+.bank-cat-card.is-current { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 72%, transparent), inset 0 1px 0 var(--gl-top), 0 12px 30px -14px var(--dock-shadow); }
+
+/* 设置/我的行：白玻璃大圆角，箭头灰色 */
+.settings-entry-chevron { color: var(--dim); }
+.me-title-row h2 { margin-bottom: 0; }
+.flame-entry {
+  border: 0;
+  background: linear-gradient(165deg, var(--dock-face-1), var(--dock-face-2));
+  box-shadow: inset 0 1px 0 var(--gl-top), 0 8px 22px -8px var(--dock-shadow);
+}
+
+/* 底部悬浮 Dock：左圆钮 + 中央胶囊玻璃条 + 右圆钮，
+   整体悬浮四周留空，内容从下滚过并透过磨砂模糊 */
+.dock {
+  position: fixed;
+  left: max(14px, env(safe-area-inset-left, 0px));
+  right: max(14px, env(safe-area-inset-right, 0px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+}
+.dock > * { pointer-events: auto; }
+body.in-learn .dock { display: none; }
+.dock-side-btn {
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 1px solid var(--dock-edge);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  cursor: pointer;
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 42%),
+    linear-gradient(165deg, var(--dock-face-1), var(--dock-face-2));
+  -webkit-backdrop-filter: blur(18px) saturate(1.65);
+  backdrop-filter: blur(18px) saturate(1.65);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 16px 36px -12px var(--dock-shadow),
+    0 4px 12px -4px var(--dock-shadow);
+}
+.dock-side-btn svg { width: 25px; height: 25px; }
+.bottomnav {
+  position: static;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 66px;
+  padding: 6px 8px;
+  border: 1px solid var(--dock-edge);
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 40%),
+    linear-gradient(165deg, var(--dock-face-1), var(--dock-face-2));
+  -webkit-backdrop-filter: blur(20px) saturate(1.7);
+  backdrop-filter: blur(20px) saturate(1.7);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    0 18px 40px -12px var(--dock-shadow),
+    0 4px 12px -4px var(--dock-shadow);
+}
+:root[data-palette="wujie"] .bottomnav {
+  border: 1px solid var(--dock-edge);
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 40%),
+    linear-gradient(165deg, var(--dock-face-1), var(--dock-face-2));
+  -webkit-backdrop-filter: blur(20px) saturate(1.7);
+  backdrop-filter: blur(20px) saturate(1.7);
+}
+.nav-btn { color: var(--dim); font-size: 11.5px; font-weight: 500; gap: 1px; }
+.nav-btn .nav-ico { width: auto; height: 32px; padding: 3px 13px; }
+.nav-btn .nav-ico svg { width: 23px; height: 23px; }
+/* 选中项：图标实心加深 + 粗字，胶囊只留一层极淡灰玻璃
+   （液态拉长流动沿 v1.31 本体形变，轮廓内不出栏） */
+.nav-btn.active { color: var(--text); font-weight: 800; }
+.nav-btn.active .nav-ico {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  box-shadow: inset 0 1px 0 var(--gl-top);
+  color: var(--text);
+}
+:root[data-palette="wujie"] .nav-btn.active .nav-ico {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  box-shadow: inset 0 1px 0 var(--gl-top);
+  color: var(--text);
+}
+.nav-btn.active .nav-ico svg { fill: currentColor; stroke-width: 1.6; }
+
+/* 小屏：顶栏胶囊收紧，Dock 圆钮略小，中央胶囊不挤压 */
+@media (max-width: 400px) {
+  .streak-pill { padding: 0 10px; font-size: 11.5px; }
+  .level-btn { padding: 0 12px; }
+  .icon-btn { width: 42px; height: 42px; }
+  .streak-pill, .level-switch { height: 42px; }
+  .top-actions { gap: 7px; }
+  .dock-side-btn { width: 54px; height: 54px; }
+  .bottomnav { height: 62px; padding: 5px 4px; }
+  .nav-btn .nav-ico { padding: 3px 9px; }
+  h2 { font-size: 31px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock { transition: none; }
+}
+
+/* ---- v1.33 视频逐帧细化：吸顶大标题/圆钮上下文/底部弹窗/列表卡 ---- */
+/* 背景再收白：近白灰底，只留一丝主题色 */
+.page-aurora {
+  background:
+    radial-gradient(620px 360px at 14% -10%, color-mix(in srgb, var(--sky) 8%, transparent), transparent 70%),
+    radial-gradient(540px 400px at 106% 18%, rgba(var(--blob-b-rgb), 0.055), transparent 72%),
+    linear-gradient(180deg, #f7f8fa, var(--bg) 44%, #eff1f4);
+}
+/* 大标题吸顶：滚动时标题留在顶栏行，内容从标题下滚过渐进模糊；
+   mix-blend difference 让标题随滚过内容深浅自动反色（视频同款观感） */
+.app > h2, .me-title-row {
+  position: sticky;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  z-index: 9;
+}
+.app > h2 {
+  mix-blend-mode: difference;
+  color: #ffffff;
+  pointer-events: none;
+  margin-top: 2px;
+}
+[data-theme="dark"] .app > h2 { color: #ffffff; }
+.me-title-row h2 { mix-blend-mode: difference; color: #ffffff; }
+.edge-fade-top { height: calc(env(safe-area-inset-top, 0px) + 118px); }
+/* 我的页无左右圆钮（仿创作页）：胶囊居中收窄 */
+body[data-view="me"] .dock-side-btn { display: none; }
+body[data-view="me"] .dock { justify-content: center; }
+body[data-view="me"] .bottomnav { flex: 0 1 330px; }
+/* 弹窗改底部升起大圆角白卡（仿新建图集/自定义面板）：
+   标题居中、双胶囊钮并排（取消灰/主操作填充），背景压暗模糊 */
+.modal-overlay {
+  align-items: flex-end;
+  padding: 0 10px calc(env(safe-area-inset-bottom, 0px) + 12px);
+  background: rgba(12, 14, 20, 0.38);
+}
+.modal-card {
+  max-width: 640px;
+  border-radius: 28px;
+  padding: 26px 22px 20px;
+  background: linear-gradient(170deg, var(--card-face-1), var(--card-face-2));
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+  animation: sheet-up 0.46s cubic-bezier(0.22, 1.18, 0.36, 1) both;
+}
+@keyframes sheet-up {
+  from { opacity: 0.4; transform: translate3d(0, 64px, 0) scale(0.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.modal-title { font-size: 19px; font-weight: 800; }
+.modal-card .btn-row { gap: 12px; margin-top: 20px; }
+.modal-card .btn-row .btn { min-height: 52px; border-radius: 999px; font-size: 16px; }
+.modal-card .btn.secondary {
+  background: var(--inset-face);
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--text);
+  font-weight: 600;
+}
+.article-word-card { text-align: center; }
+.flame-pop-card { text-align: center; }
+/* 列表卡：整块白卡内行列表，行间细分隔线不到边（仿媒体类型列表） */
+.legal-entry-card { padding: 6px 20px; }
+.legal-entry-card .legal-entry {
+  width: 100%;
+  border-radius: 0;
+  background: transparent;
+  padding: 15px 2px;
+}
+.legal-entry-card .legal-entry + .legal-entry { border-top: 1px solid var(--inset-face); }
+.settings-entry-card { padding: 6px 20px; }
+.settings-entry { padding: 14px 2px; }
+.setting-row + .setting-row { border-top: 1px solid var(--inset-face); padding-top: 16px; }
+/* 词库当前卡描边收细 */
+.bank-cat-card.is-current { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent), inset 0 1px 0 var(--gl-top), 0 12px 30px -14px var(--dock-shadow); }
+
+/* ---- v1.33 按键反馈（第一标准，全 app 统一不分档） ----
+   液体引擎已给所有按钮本体液态形变+触点光（零过渡跟手、松手
+   弹性落定）；此处补每种按键的按下态面色/缩放/变色，全部
+   [data-touching="1"] 即时生效、松手随引擎回弹恢复。 */
+.dock-side-btn[data-touching="1"], .icon-btn[data-touching="1"] {
+  filter: brightness(0.94) saturate(1.08);
+  box-shadow:
+    inset 0 1.5px 0 var(--gl-top),
+    inset 0 -1.5px 0 var(--gl-bottom),
+    inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent),
+    0 8px 20px -10px var(--dock-shadow);
+}
+.bank-cat-card[data-touching="1"], .word-row[data-touching="1"],
+.settings-entry[data-touching="1"], .legal-entry[data-touching="1"],
+.suggest-row[data-touching="1"], .dict-row[data-touching="1"],
+.theme-card[data-touching="1"] {
+  filter: brightness(0.965) saturate(1.06);
+}
+.bank-cat-card[data-touching="1"] .bank-cat-name,
+.word-row[data-touching="1"] .w { color: var(--link-blue); }
+.settings-entry[data-touching="1"] .settings-entry-chevron,
+.legal-entry[data-touching="1"] .settings-entry-chevron {
+  color: var(--link-blue);
+  transform: translateX(2px);
+}
+.text-btn[data-touching="1"], .net-resync[data-touching="1"] {
+  color: color-mix(in srgb, var(--link-blue) 62%, var(--text));
+  opacity: 0.72;
+}
+.modal-card .btn.secondary[data-touching="1"] {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  filter: brightness(0.97);
+}
+.modal-card .btn:not(.secondary)[data-touching="1"] { filter: brightness(1.1) saturate(1.12); }
+.opt[data-touching="1"] { filter: brightness(0.96) saturate(1.08); }
+.chip[data-touching="1"], .level-btn[data-touching="1"],
+.audio-btn[data-touching="1"], .easy-btn[data-touching="1"],
+.unknown-toggle[data-touching="1"], .search-entry[data-touching="1"] {
+  filter: brightness(0.95) saturate(1.1);
+}
+.nav-btn[data-touching="1"] { color: var(--text); }
+.nav-btn[data-touching="1"] .nav-label { font-weight: 800; }
+@media (prefers-reduced-motion: reduce) {
+  .modal-card { animation: none; }
+}
+
+/* ---- v1.33 无界玻璃 = 视频同款主题（用户指定） ----
+   浅灰近白底、白色磨砂玻璃面、黑字、蓝色链接强调、蓝色主按钮
+   胶囊（仿视频保存钮）、圆形玻璃钮与胶囊底栏同视频材质；
+   深色对应深灰底+深玻璃。主题名仍叫无界玻璃。
+   其余五主题保留各自主题色，套同一新 UI 结构与按键反馈。 */
+:root[data-palette="wujie"] {
+  --bg: #f2f3f5;
+  --bg-light: #f2f3f5;
+  --text: #14161a;
+  --dim: #8a8f98;
+  --accent: #2f6bff;
+  --accent-light: #2f6bff;
+  --accent-dark: #5b8cff;
+  --link-blue: #2f6bff;
+  --sky: #2f6bff;
+  --sky-soft: #dbe7ff;
+  --cornflower: #2f6bff;
+  --steel: #3d6ea5;
+  --glow-rgb: 47, 107, 255;
+  --glass-tint-light-rgb: 235, 240, 248;
+  --glass-tint-dark-rgb: 120, 140, 175;
+  --blob-a-rgb: 205, 220, 245;
+  --blob-b-rgb: 190, 205, 235;
+  --blob-c-rgb: 220, 230, 245;
+  --card-face-1: rgba(255, 255, 255, 0.92);
+  --card-face-2: rgba(255, 255, 255, 0.76);
+  --dock-face-1: rgba(255, 255, 255, 0.78);
+  --dock-face-2: rgba(255, 255, 255, 0.52);
+  --gl-face-1: rgba(255, 255, 255, 0.66);
+  --gl-face-2: rgba(240, 244, 250, 0.42);
+  --gl-card-1: rgba(255, 255, 255, 0.72);
+  --gl-card-2: rgba(240, 244, 250, 0.40);
+}
+:root[data-palette="wujie"][data-theme="dark"] {
+  --bg: #16181c;
+  --text: #f2f3f5;
+  --dim: #9ba0a6;
+  --accent: #5b8cff;
+  --link-blue: #5b8cff;
+  --card-face-1: rgba(255, 255, 255, 0.11);
+  --card-face-2: rgba(255, 255, 255, 0.06);
+  --dock-face-1: rgba(52, 55, 62, 0.70);
+  --dock-face-2: rgba(38, 40, 46, 0.55);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="wujie"]:not([data-theme="light"]) {
+    --bg: #16181c;
+    --text: #f2f3f5;
+    --dim: #9ba0a6;
+    --accent: #5b8cff;
+    --link-blue: #5b8cff;
+    --card-face-1: rgba(255, 255, 255, 0.11);
+    --card-face-2: rgba(255, 255, 255, 0.06);
+    --dock-face-1: rgba(52, 55, 62, 0.70);
+    --dock-face-2: rgba(38, 40, 46, 0.55);
+  }
+}
+/* 无界背景：视频同款浅灰近白（深色深灰），无彩色光场 */
+:root[data-palette="wujie"] .page-aurora {
+  background: linear-gradient(180deg, #f7f8fa, #f2f3f5 44%, #eef0f3);
+}
+:root[data-palette="wujie"][data-theme="dark"] .page-aurora {
+  background: linear-gradient(180deg, #1b1d22, #16181c 46%, #121317);
+}
+/* 无界主按钮：蓝色填充胶囊白字（仿视频保存钮），液体形变不变 */
+:root[data-palette="wujie"] .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost),
+:root[data-palette="wujie"] .glass-btn-primary {
+  background: linear-gradient(165deg, #4d82ff, #2f6bff 58%, #2560e8);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -1.5px 0 rgba(20, 50, 140, 0.35),
+    0 12px 26px -10px rgba(47, 107, 255, 0.55);
+  color: #ffffff;
+  animation: none;
+}
+:root[data-palette="wujie"] .btn:not(.secondary):not(.danger):not(.danger-ghost):not(.ghost)[data-touching="1"] {
+  filter: brightness(1.08) saturate(1.1);
+}
+/* 无界选中态：级别/筛选蓝填充白字，分段白丸黑字（视频同款） */
+:root[data-palette="wujie"] .level-btn.active,
+:root[data-palette="wujie"] .chip.active {
+  background: linear-gradient(165deg, #4d82ff, #2f6bff);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 16px -6px rgba(47, 107, 255, 0.55);
+  color: #ffffff;
+}
+:root[data-palette="wujie"] .seg-track .chip.active { color: #ffffff; }
+/* 无界卡片/圆钮/胶囊：白色磨砂面（覆盖旧清玻璃权重规则） */
+:root[data-palette="wujie"] .card,
+:root[data-palette="wujie"] .glass-card,
+:root[data-palette="wujie"] .flashcard,
+:root[data-palette="wujie"] .bank-cat-card,
+:root[data-palette="wujie"] .theme-card {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 36%),
+    linear-gradient(165deg, var(--card-face-1), var(--card-face-2));
+  border: 0;
+}
+:root[data-palette="wujie"] .dock-side-btn,
+:root[data-palette="wujie"] .icon-btn {
+  background:
+    linear-gradient(118deg, var(--gl-sheen) 0%, transparent 42%),
+    linear-gradient(165deg, var(--dock-face-1), var(--dock-face-2));
+  border: 1px solid var(--dock-edge);
+  color: var(--text);
+}
+
+/* ---- v1.33 自检修复 + 单词印刷体 + 过渡流畅优化 ----
+   自检 bug：吸顶标题 mix-blend difference 在 WebView 叠层下失效
+   （白字贴浅底看不见）→ 改实色粗黑 + 渐进模糊底带，滚动时
+   内容从标题下滚过渐糊，标题始终可读（视频观感近似）。 */
+.app > h2, .me-title-row h2 {
+  mix-blend-mode: normal;
+  color: var(--text);
+}
+.app > h2 {
+  padding: 6px 0 10px;
+  margin-bottom: 8px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 88%, transparent) 58%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.4);
+  backdrop-filter: blur(10px) saturate(1.4);
+  -webkit-mask-image: linear-gradient(180deg, #000 72%, transparent);
+  mask-image: linear-gradient(180deg, #000 72%, transparent);
+}
+.me-title-row {
+  padding: 6px 0 10px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 88%, transparent) 58%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.4);
+  backdrop-filter: blur(10px) saturate(1.4);
+  -webkit-mask-image: linear-gradient(180deg, #000 72%, transparent);
+  mask-image: linear-gradient(180deg, #000 72%, transparent);
+}
+/* 单词印刷体：系统衬线栈（Georgia/Times 类），不引外部字体；
+   背词大词/详情/列表/短文标粗词/词卡/查词统一 */
+.flashcard .word, .detail-word, .word-row .w, .article-word.hl,
+.article-word-title, .word-chip, .syno-word, .suggest-row .w,
+.dict-row .w, .summary-row .w {
+  font-family: Georgia, "Times New Roman", "Songti SC", "STSong", "SimSun", serif;
+  letter-spacing: 0.01em;
+}
+.flashcard .word { font-weight: 700; }
+.detail-word { font-weight: 700; }
+.word-row .w { font-size: 17px; }
+/* 过渡流畅：卡片模糊降档（底近静止、视觉无差、滚动帧率回升），
+   Dock/弹窗保留强磨砂；切页/升起/展开只动画 transform+opacity */
+.card, .glass-card, .flashcard, .bank-cat-card, .theme-card,
+:root[data-palette="wujie"] .card, :root[data-palette="wujie"] .bank-cat-card {
+  -webkit-backdrop-filter: blur(8px) saturate(1.45);
+  backdrop-filter: blur(8px) saturate(1.45);
+}
+.app.page-slide-left > *, .app.page-slide-right > *,
+.app.page-enter > *, .app.page-enter-full > * {
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+.modal-overlay { -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); }
+.dock, .bottomnav, .dock-side-btn { backface-visibility: hidden; }
+/* v1.33 自检修复2：吸顶标题避开顶栏胶囊行，停在圆钮行下方 */
+.app > h2, .me-title-row { top: calc(env(safe-area-inset-top, 0px) + 62px); }
