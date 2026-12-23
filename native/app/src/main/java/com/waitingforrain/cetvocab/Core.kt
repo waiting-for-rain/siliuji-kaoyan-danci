@@ -16,9 +16,12 @@ import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlin.random.Random
 
-const val APP_VERSION = "1.39"
+const val APP_VERSION = "1.40"
 const val DICT_WORD_COUNT = 36976
 const val NTFY_TOPIC = "__NTFY_TOPIC__"
+// Supabase 云同步构建注入占位符（仓库只留占位符，真值打包时注入，anon key 受 RLS 保护）
+const val SUPABASE_URL = "__SUPABASE_URL__"
+const val SUPABASE_ANON_KEY = "__SUPABASE_ANON_KEY__"
 val INTERVALS = intArrayOf(0, 1, 2, 4, 7, 15, 30)
 val STAGE_LABELS = arrayOf("当天", "1 天", "2 天", "4 天", "7 天", "15 天", "30 天")
 

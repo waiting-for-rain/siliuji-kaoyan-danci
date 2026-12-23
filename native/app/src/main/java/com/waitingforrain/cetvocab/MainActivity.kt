@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
                 data.normalize()
                 if (data.store.exists("restore139.done")) {
                     ready = true
+                    cloudAutoSync(data, holder) // v1.40 已登录则启动自动同步
                 } else {
                     // v1.39 恢复版首启：强制重读旧版 WebView 数据并只增合并，
                     // 结果弹窗明示计数；读不到明确提示且不清空现有数据，

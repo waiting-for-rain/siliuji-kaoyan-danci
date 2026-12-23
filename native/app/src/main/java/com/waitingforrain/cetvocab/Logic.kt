@@ -54,6 +54,10 @@ class Holder(val data: AppData) {
     var recoveryMsg: String? = null; var recoveryOfferImport = false
     var recoveryConfirm: String? = null; var recoveryBusy = false
     var oldDataReaderOverride: (((OldDataResult) -> Unit) -> Unit)? = null // 自检注入样本
+    // v1.40 云同步：状态文案 / 进行中 / 自检 mock 注入
+    var cloudStatus = ""; var cloudBusy = false
+    var cloudTransportOverride: CloudTransport? = null
+    var cloudBaseUrlOverride: String? = null; var cloudAnonKeyOverride: String? = null
     fun bump() { version++ }
     fun showToast(t: String) { toast = t; bump() }
 

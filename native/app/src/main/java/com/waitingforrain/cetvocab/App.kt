@@ -60,7 +60,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
 
         val inMain = holder.screen == "main"
         Column(Modifier.fillMaxSize()) {
-            if (inMain || holder.screen in listOf("settings", "legal", "flameLevels", "bankList"))
+            if (inMain || holder.screen in listOf("settings", "legal", "flameLevels", "bankList", "cloud"))
                 TopBar(ui, data, holder, dark, onToggleDark)
             Box(Modifier.weight(1f)) {
               AnimatedContent(targetState = holder.screen, label = "screenTransition",
@@ -103,6 +103,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                     "quizEmpty" -> EmptyScreen(ui, data, holder, "生疏词不足 4 个，先去背一组新词吧")
                     "search" -> SearchScreen(ui, data, holder)
                     "settings" -> SettingsScreen(ui, data, holder)
+                    "cloud" -> CloudScreen(ui, data, holder)
                     "legal" -> LegalScreen(ui, data, holder)
                     "flameLevels" -> FlameLevelsScreen(ui, data, holder)
                     "bankList" -> BankListScreen(ui, data, holder)
@@ -206,7 +207,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
             holder.exitConfirm != null -> { holder.exitConfirm = null; holder.bump() }
             holder.screen in listOf("learn", "summary") -> { holder.exitConfirm = "learn"; holder.bump() }
             holder.screen == "quizRun" -> { holder.exitConfirm = "quiz"; holder.bump() }
-            holder.screen == "legal" -> { holder.screen = "settings"; holder.bump() }
+            holder.screen in listOf("legal", "cloud") -> { holder.screen = "settings"; holder.bump() }
             holder.screen in listOf("settings", "flameLevels") -> {
                 holder.screen = "main"; holder.tab = "me"; holder.bump() }
             holder.screen == "bankList" -> { holder.screen = "main"; holder.tab = "bank"; holder.bump() }
