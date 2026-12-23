@@ -241,10 +241,10 @@ assertState("搜索结果开详情", holder.detailStack.isNotEmpty())
 
     @Test fun sheetsAndPopups() {
         // 迁移弹窗（v1.34 点不动的直接挡页者）
-        holder.migrationMsg = "已迁移旧进度：已学 738 词 · 生疏 50 词"
+        holder.recoveryMsg = "已迁移旧进度：已学 738 词 · 生疏 50 词"
         setApp()
         clickText("知道了")
-        assertState("迁移弹窗知道了关闭", holder.migrationMsg == null)
+        assertState("恢复弹窗知道了关闭", holder.recoveryMsg == null)
         // 火苗弹窗
         holder.flamePopup = true; holder.bump(); rule.waitForIdle()
         clickText("继续前行")
