@@ -60,7 +60,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
 
         val inMain = holder.screen == "main"
         Column(Modifier.fillMaxSize()) {
-            if (inMain || holder.screen in listOf("settings", "legal", "flameLevels", "bankList", "cloud"))
+            if (inMain || holder.screen in listOf("settings", "legal", "flameLevels", "bankList"))
                 TopBar(ui, data, holder, dark, onToggleDark)
             Box(Modifier.weight(1f)) {
               AnimatedContent(targetState = holder.screen, label = "screenTransition",
@@ -103,7 +103,6 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                     "quizEmpty" -> EmptyScreen(ui, data, holder, "生疏词不足 4 个，先去背一组新词吧")
                     "search" -> SearchScreen(ui, data, holder)
                     "settings" -> SettingsScreen(ui, data, holder)
-                    "cloud" -> CloudScreen(ui, data, holder)
                     "legal" -> LegalScreen(ui, data, holder)
                     "flameLevels" -> FlameLevelsScreen(ui, data, holder)
                     "bankList" -> BankListScreen(ui, data, holder)
@@ -207,7 +206,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
             holder.exitConfirm != null -> { holder.exitConfirm = null; holder.bump() }
             holder.screen in listOf("learn", "summary") -> { holder.exitConfirm = "learn"; holder.bump() }
             holder.screen == "quizRun" -> { holder.exitConfirm = "quiz"; holder.bump() }
-            holder.screen in listOf("legal", "cloud") -> { holder.screen = "settings"; holder.bump() }
+            holder.screen in listOf("legal") -> { holder.screen = "settings"; holder.bump() }
             holder.screen in listOf("settings", "flameLevels") -> {
                 holder.screen = "main"; holder.tab = "me"; holder.bump() }
             holder.screen == "bankList" -> { holder.screen = "main"; holder.tab = "bank"; holder.bump() }
@@ -293,15 +292,23 @@ fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
     var dragVel by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     val density = LocalDensity.current
-    val itemW = 72.dp
-    // 用户四点之三：右圆钮只在当天背了一部分没背完时出现
+    // 用户四点之三：右圆钮只在当天背了一部分没背完时出现；
+    // v1.41 纠正：右下圆钮是继续背词入口（进未背完单词界面），不是设置
     val rec = data.dayRec()
     val partial = (rec.optInt("newDone") + rec.optInt("reviewDone")) > 0 && !data.studyComplete()
-    Row(modifier.navigationBarsPadding().padding(bottom = 14.dp),
+    BoxWithConstraints(modifier.navigationBarsPadding()
+        .padding(horizontal = 12.dp).padding(bottom = 14.dp)) {
+    // 底栏自适应：圆钮出现时胶囊等比收窄，整栏不超出屏宽、圆钮完整不裁
+    val itemW = if (partial)
+        ((maxWidth - 56.dp - 12.dp - 12.dp) / 4).coerceAtMost(72.dp) else 72.dp
+    Row(Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // 中央胶囊（无左侧圆钮——用户四点之一，底栏最初样式）
-        Box(Modifier.buttonGlass(ui, 999.dp).padding(6.dp)
+        Box(Modifier.clip(RoundedCornerShape(999.dp))
+            .background(if (ui.dark) Color(0xFF10121A).copy(alpha = 0.62f)
+                        else Color.White.copy(alpha = 0.45f))
+            .buttonGlass(ui, 999.dp).padding(6.dp)
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { dragging = true; dragVel = 0f },
@@ -362,8 +369,9 @@ fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
                 }
             }
         }
-        if (partial) CircleBtn(ui, "⚙", 56, hapticsOn(data)) {
-            holder.screen = "settings"; holder.bump() }
+        if (partial) CircleBtn(ui, "▶", 56, hapticsOn(data)) {
+            holder.startDaily() }
+    }
     }
 }
 
@@ -443,7 +451,7 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
                 selected = true, kind = BtnKind.Primary, enabled = !complete, hapticsOn = hapticsOn(data),
                 onClick = { holder.startDaily() }) {
                 Text(when { complete -> "今日任务已完成"; started -> "继续背词"; else -> "开始背词" },
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2F6BFF)) }
+                    fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (ui.dark) Color.White else Color(0xFF2F6BFF)) }
             Spacer(Modifier.height(12.dp))
             LiquidSurface(ui, Modifier.fillMaxWidth().height(58.dp), radius = 999.dp,
                 kind = BtnKind.Primary, hapticsOn = hapticsOn(data),
