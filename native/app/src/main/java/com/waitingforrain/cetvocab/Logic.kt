@@ -50,7 +50,10 @@ class Holder(val data: AppData) {
     var articleGenerating = false; var netNote = ""
     var reportedAt = 0L; var pollingUntil = 0L
     var splashDone = false
-    var migrationMsg: String? = null; var migrationFailed = false
+    // v1.39 数据恢复：结果弹窗文案 / 是否附带「导入恢复词表」/ 设置内待确认动作(old/import)
+    var recoveryMsg: String? = null; var recoveryOfferImport = false
+    var recoveryConfirm: String? = null; var recoveryBusy = false
+    var oldDataReaderOverride: (((OldDataResult) -> Unit) -> Unit)? = null // 自检注入样本
     fun bump() { version++ }
     fun showToast(t: String) { toast = t; bump() }
 
