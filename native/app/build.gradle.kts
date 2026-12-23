@@ -24,8 +24,8 @@ android {
         applicationId = "com.waitingforrain.cetvocab"
         minSdk = 23
         targetSdk = 35
-        versionCode = 40
-        versionName = "1.37"
+        versionCode = 41
+        versionName = "1.38"
     }
 
     signingConfigs {
@@ -65,7 +65,12 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                it.maxHeapSize = "768m"
+                it.maxParallelForks = 1
                 it.systemProperty("robolectric.offline", "false")
+                it.systemProperty("java.net.preferIPv4Stack", "true")
+                it.systemProperty("http.nonProxyHosts", "localhost|127.0.0.1")
+                it.systemProperty("https.nonProxyHosts", "localhost|127.0.0.1")
             }
         }
     }
