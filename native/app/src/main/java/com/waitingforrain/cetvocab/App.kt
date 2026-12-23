@@ -163,10 +163,35 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                 Text(t, color = ui.buttonInk, fontSize = 14.sp)
             }
         }
-        if (holder.migrationMsg != null) {
-            ConfirmSheet(ui, data, "进度迁移", holder.migrationMsg!!, "知道了",
-                onCancel = { holder.migrationMsg = null; holder.bump() },
-                onConfirm = { holder.migrationMsg = null; holder.bump() })
+        if (holder.recoveryMsg != null) {
+            val offer = holder.recoveryOfferImport
+            ConfirmSheet(ui, data, "数据恢复", holder.recoveryMsg!!,
+                if (offer) "导入恢复词表" else "知道了",
+                onCancel = { holder.recoveryMsg = null; holder.recoveryOfferImport = false; holder.bump() },
+                onConfirm = {
+                    holder.recoveryMsg = null
+                    if (offer) doImportRecovery(data, holder)
+                    else { holder.recoveryOfferImport = false; holder.bump() } },
+                cancelLabel = if (offer) "稍后再说" else "取消")
+        }
+        holder.recoveryConfirm?.let { kind ->
+            val entries = if (kind == "import") loadRecoveryEntries(data.ctx) else null
+            ConfirmSheet(ui, data,
+                if (kind == "old") "恢复旧版数据" else "导入恢复词表",
+                if (kind == "old")
+                    "将重新读取旧版（WebView 版）保存在本机的数据，并与当前进度逐词合并，" +
+                    "只增不减、不会覆盖或清空现有进度。旧版若已卸载，数据通常已随卸载清除，" +
+                    "届时会明确提示，并可改用恢复词表尽力恢复。开始恢复？"
+                else recoveryImportIntro(entries),
+                when { kind == "old" -> "开始恢复"; entries == null -> "知道了"; else -> "确认导入" },
+                onCancel = { holder.recoveryConfirm = null; holder.bump() },
+                onConfirm = {
+                    holder.recoveryConfirm = null
+                    when {
+                        kind == "old" -> startOldRestore(data, holder)
+                        entries != null -> doImportRecovery(data, holder)
+                        else -> holder.bump()
+                    } })
         }
     }
     BackHandler {
@@ -174,6 +199,9 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
             holder.flamePopup -> { holder.flamePopup = false; holder.bump() }
             holder.detailStack.isNotEmpty() -> {
                 holder.detailStack.removeAt(holder.detailStack.lastIndex); holder.bump() }
+            holder.recoveryConfirm != null -> { holder.recoveryConfirm = null; holder.bump() }
+            holder.recoveryMsg != null -> {
+                holder.recoveryMsg = null; holder.recoveryOfferImport = false; holder.bump() }
             holder.articleWord != null -> { holder.articleWord = null; holder.bump() }
             holder.exitConfirm != null -> { holder.exitConfirm = null; holder.bump() }
             holder.screen in listOf("learn", "summary") -> { holder.exitConfirm = "learn"; holder.bump() }
@@ -411,13 +439,13 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
         // v1.37 去白框：开始背词外框卡去掉，按钮直接落光场
         Column(Modifier.fillMaxWidth()) {
             LiquidSurface(ui, Modifier.fillMaxWidth().height(58.dp), radius = 999.dp,
-                selected = true, enabled = !complete, hapticsOn = hapticsOn(data),
+                selected = true, kind = BtnKind.Primary, enabled = !complete, hapticsOn = hapticsOn(data),
                 onClick = { holder.startDaily() }) {
                 Text(when { complete -> "今日任务已完成"; started -> "继续背词"; else -> "开始背词" },
                     fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2F6BFF)) }
             Spacer(Modifier.height(12.dp))
             LiquidSurface(ui, Modifier.fillMaxWidth().height(58.dp), radius = 999.dp,
-                hapticsOn = hapticsOn(data),
+                kind = BtnKind.Primary, hapticsOn = hapticsOn(data),
                 onClick = { holder.tab = "quiz"; holder.bump() }) {
                 Text("去刷题", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     color = ui.buttonInk) }
@@ -475,7 +503,7 @@ fun BankScreen(ui: Ui, data: AppData, holder: Holder) {
             val rows = data.progRows(bank.progKey)
             val learned = words.count { rows.optJSONObject(it.word)?.optBoolean("seen") == true }
             val current = data.currentBank().id == bank.id
-            LiquidSurface(ui, Modifier.fillMaxWidth().padding(bottom = 14.dp), radius = 26.dp,
+            LiquidSurface(ui, Modifier.fillMaxWidth().padding(bottom = 14.dp), radius = 32.dp, capsule = false,
                 hapticsOn = hapticsOn(data), onClick = {
                     holder.bankCat = bank; holder.bankQuery = ""; holder.bankFilter = "全部"
                     holder.bankShown = 200; holder.screen = "bankList"; holder.bump() }) {
@@ -503,7 +531,7 @@ fun BankScreen(ui: Ui, data: AppData, holder: Holder) {
                 }
             }
         }
-        LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 26.dp, hapticsOn = hapticsOn(data),
+        LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 32.dp, capsule = false, hapticsOn = hapticsOn(data),
             onClick = { holder.searchFrom = "bank"; holder.screen = "search"; holder.bump() }) {
             Column(Modifier.fillMaxWidth().padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -569,7 +597,7 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
         GlassCard(ui) {
             filtered.take(holder.bankShown).forEachIndexed { i, w ->
                 if (i > 0) { Spacer(Modifier.height(3.dp)); DividerLine(ui); Spacer(Modifier.height(3.dp)) }
-                LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 14.dp,
+                LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp,
                     hapticsOn = hapticsOn(data), onClick = {
                         holder.detailStack.add(w to "full|${bank.progKey}"); holder.bump() }) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
@@ -649,7 +677,7 @@ fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
         SectionTitle(ui, "目标", hapticsOn = hapticsOn(data))
         TargetCard(ui, data, holder)
         Spacer(Modifier.height(16.dp))
-        LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 26.dp, hapticsOn = hapticsOn(data),
+        LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp, hapticsOn = hapticsOn(data),
             onClick = { holder.screen = "settings"; holder.bump() }) {
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
