@@ -24,8 +24,8 @@ android {
         applicationId = "com.waitingforrain.cetvocab"
         minSdk = 23
         targetSdk = 35
-        versionCode = 44
-        versionName = "1.41"
+        versionCode = 45
+        versionName = "1.42"
     }
 
     signingConfigs {

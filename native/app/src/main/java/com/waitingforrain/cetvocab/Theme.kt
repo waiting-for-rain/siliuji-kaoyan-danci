@@ -108,25 +108,28 @@ data class Ui(val palette: Palette, val dark: Boolean) {
     // 斜向反光 + 内发光），白磨砂微微透明保留但降低不透明度让光场透过，
     // 不再是 flat 白面。深色保持白磨砂可读（用户 v1.36 定）但同样分层。
     fun buttonBrush(selected: Boolean = false, kind: BtnKind = BtnKind.Secondary): Brush {
-        val tint = Color(palette.stops[2])
+        // v1.42 预览高级化：去掉发脏的主题色大面积 tint（旧版深色发灰发棕的根源），
+        // 改干净分层——深色深蓝灰半透玻璃、浅色白磨砂；主按钮只带一层淡蓝凝光，
+        // 次按钮中性薄透。高级感来自克制：薄、透、边缘一道凝光，无大块渐变。
         val base = BtnSpec.baseAlpha(kind, dark, selected)
+        val primary = kind == BtnKind.Primary
         return if (dark) {
-            // 半透深玻璃：深蓝灰基底透出光场 + 主题色凝光 + 顶部内高光层，
-            // 主按钮凝光更通透、次按钮薄透；绝不灰色不透明大块
-            val glow = if (kind == BtnKind.Primary) 0.16f else 0.08f
-            Brush.linearGradient(listOf(
-                Color(0xFF3A4054).copy(alpha = 0.62f + base),
-                tint.copy(alpha = glow + if (selected) 0.10f else 0f),
-                Color(0xFF14161F).copy(alpha = 0.72f)))
+            Brush.verticalGradient(listOf(
+                Color(0xFF2B3040).copy(alpha = if (primary) 0.78f else 0.58f),
+                Color(0xFF1B1E29).copy(alpha = if (primary) 0.82f else 0.62f),
+                Color(0xFF12141C).copy(alpha = if (primary) 0.86f else 0.66f)))
         } else {
-            // 浅色：低饱和半透白底（主 0.65 / 次 0.45）+ 极淡主题色凝光
-            val glow = if (kind == BtnKind.Primary) 0.16f else 0.08f
-            Brush.linearGradient(listOf(
+            Brush.verticalGradient(listOf(
+                Color.White.copy(alpha = minOf(base + 0.14f, 0.86f)),
                 Color.White.copy(alpha = base),
-                tint.copy(alpha = glow + if (selected) 0.06f else 0f),
-                Color.White.copy(alpha = base * 0.82f)))
+                Color(0xFFF4F6FB).copy(alpha = base * 0.92f)))
         }
     }
+    // 主按钮淡蓝凝光层（叠在玻璃面上，极淡，不抢文字）
+    fun primaryGlow(): Brush = Brush.verticalGradient(listOf(
+        Color(0xFF5B8CFF).copy(alpha = if (dark) 0.20f else 0.14f),
+        Color(0xFF5B8CFF).copy(alpha = if (dark) 0.07f else 0.05f),
+        Color.Transparent))
 }
 
 // 真玻璃面：半透明分层 + 镜面顶边 + 斜向反光带 + 折射底边 + 内发光描边 +
@@ -146,6 +149,7 @@ fun Modifier.trueGlass(ui: Ui, radius: Dp = 999.dp, selected: Boolean = false,
             spotColor = Color.Black.copy(alpha = shadowA))
         .clip(shape)
         .background(ui.buttonBrush(selected, kind))
+        .then(if (kind == BtnKind.Primary) Modifier.background(ui.primaryGlow()) else Modifier)
         .drawWithContent {
             val r = if (capsule) size.minDimension / 2f
                     else radius.toPx().coerceAtMost(size.minDimension / 2f)
@@ -153,17 +157,17 @@ fun Modifier.trueGlass(ui: Ui, radius: Dp = 999.dp, selected: Boolean = false,
                 (if (ui.dark) 0.55f else 1f) // 次要无强高光；深色凝光克制不发灰
             // 极淡径向凝光（左上）+ 斜向反光带，克制不刺眼
             drawRect(Brush.radialGradient(listOf(
-                Color.White.copy(alpha = (0.20f + 0.08f * press) * hi), Color.Transparent),
+                Color.White.copy(alpha = (0.10f + 0.05f * press) * hi), Color.Transparent),
                 center = Offset(size.width * 0.28f, size.height * 0.18f),
                 radius = maxOf(size.width, size.height) * 0.75f))
             drawRect(Brush.linearGradient(
                 0.22f to Color.Transparent,
-                0.42f to Color.White.copy(alpha = (0.16f + 0.06f * press) * hi),
+                0.42f to Color.White.copy(alpha = (0.08f + 0.04f * press) * hi),
                 0.60f to Color.Transparent,
                 start = Offset(0f, 0f), end = Offset(size.width, size.height)))
             // 边缘极淡凝光高光：顶部镜面边渐隐
             drawRect(Brush.verticalGradient(listOf(
-                Color.White.copy(alpha = 0.55f * hi), Color.White.copy(alpha = 0.14f * hi),
+                Color.White.copy(alpha = 0.34f * hi), Color.White.copy(alpha = 0.08f * hi),
                 Color.Transparent),
                 startY = 0f, endY = size.height * 0.40f))
             drawContent()
@@ -174,9 +178,9 @@ fun Modifier.trueGlass(ui: Ui, radius: Dp = 999.dp, selected: Boolean = false,
             // 内发光描边：极淡凝光轮廓，不刺眼
             drawRoundRect(
                 brush = Brush.verticalGradient(listOf(
-                    Color.White.copy(alpha = 0.70f * hi),
-                    Color.White.copy(alpha = 0.22f * hi),
-                    ui.accent.copy(alpha = 0.14f * hi))),
+                    Color.White.copy(alpha = 0.42f * hi),
+                    Color.White.copy(alpha = 0.13f * hi),
+                    ui.accent.copy(alpha = 0.10f * hi))),
                 cornerRadius = CornerRadius(r, r), style = Stroke(1.1f))
         }
 }

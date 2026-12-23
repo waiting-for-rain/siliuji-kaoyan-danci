@@ -148,7 +148,7 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
         }
         // 底部判定区：不认识只此一处大钮 + 详情小钮
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 22.dp),
+            .navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (s.phase == "self") {
@@ -210,7 +210,7 @@ fun SummaryScreen(ui: Ui, data: AppData, holder: Holder) {
             Spacer(Modifier.height(120.dp))
         }
         PrimaryBtn(ui, "下一组", Modifier.align(Alignment.BottomCenter)
-            .fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp),
+            .fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp),
             hapticsOn = hapticsOn(data)) { holder.startRound() }
     }
 }

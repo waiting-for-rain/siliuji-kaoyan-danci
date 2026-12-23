@@ -254,7 +254,7 @@ fun BottomSheet(ui: Ui, onDismiss: () -> Unit, content: @Composable ColumnScope.
         .clickable(interactionSource = remember { MutableInteractionSource() },
             indication = null) { onDismiss() },
         contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().padding(10.dp)
+        Column(Modifier.fillMaxWidth().statusBarsPadding().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 12.dp)
             .offset(y = (rise + dragY).dp)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
@@ -305,65 +305,89 @@ fun flameVigor(streak: Int): Float = when {
 }
 @Composable
 fun FlameGraphic(level: Int, sizeDp: Int = 120, streak: Int = level, dark: Boolean = false) {
-    // 打卡成功形变：280-350ms 柔和缓动顺滑过渡到下一阶段
+    // v1.42 预览火苗重设计：真实火焰感——外焰/内焰/焰心三层水滴形，
+    // 舌尖随高度放大摇曳（根部稳、尖部活），呼吸起伏，火星缓升渐隐；
+    // 保留 20 级分级与分段旺盛（flameVigor），打卡形变 320ms。
     val vigor by animateFloatAsState(flameVigor(streak),
         tween(320, easing = Cos.EaseFluid), label = "flameVigor")
     val levelT = if (level <= 0) 0f else (level - 1) / 19f
-    val infinite = rememberInfiniteTransition(label = "flameBreath")
-    // 持续微弱舒缓呼吸：慢节奏、小幅度，不刺眼不剧烈抖动
-    val breath by infinite.animateFloat(0.985f, 1.015f,
-        infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    val infinite = rememberInfiniteTransition(label = "flame")
+    val phase by infinite.animateFloat(0f, (2 * Math.PI).toFloat(),
+        infiniteRepeatable(tween(2800, easing = LinearEasing)), label = "phase")
+    val breath by infinite.animateFloat(0.97f, 1.03f,
+        infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "breath")
-    val swayAnim by infinite.animateFloat(-1f, 1f,
-        infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "sway")
-    Canvas(Modifier.size(sizeDp.dp)
-        .semantics {
-            contentDescription = "连续打卡 $streak 天火苗" }) {
-        val cx = size.width / 2; val base = size.height * 0.88f
-        val scale = (0.38f + vigor * 0.85f + levelT * 0.25f) * breath
-        val h = size.height * 0.66f * scale
-        val w = size.width * (0.20f + vigor * 0.16f) * breath
-        val dim = if (streak <= 0) 0.45f else 1f
-        val glowA = (0.10f + vigor * 0.30f) * dim * if (dark) 0.62f else 1f
-        // 弥散柔光晕（深色适度降低亮度）
+    Canvas(Modifier.size(sizeDp.dp).semantics {
+        contentDescription = "连续打卡 $streak 天火苗" }) {
+        val cx = size.width / 2; val base = size.height * 0.90f
+        val scale = (0.40f + vigor * 0.82f + levelT * 0.22f) * breath
+        val h = size.height * 0.68f * scale
+        val w = size.width * (0.145f + vigor * 0.11f)
+        val dim = if (streak <= 0) 0.42f else 1f
+        val swayTip = kotlin.math.sin(phase) * size.width * 0.045f * (0.4f + vigor)
+        val swayMid = kotlin.math.sin(phase - 0.9f) * size.width * 0.022f * (0.4f + vigor)
+        // 氛围光晕：弥散暖光融入页面，深色降亮
+        val glowA = (0.12f + vigor * 0.30f) * dim * if (dark) 0.66f else 0.85f
         drawCircle(Brush.radialGradient(listOf(
-            Color(0xFFFF9A4D).copy(alpha = glowA), Color.Transparent)),
-            radius = size.width * (0.34f + vigor * 0.20f),
-            center = Offset(cx, base - h * 0.42f))
-        fun flame(hh: Float, ww: Float, brush: Brush, sway: Float) {
+            Color(0xFFFF8A3D).copy(alpha = glowA),
+            Color(0xFFFF6A2A).copy(alpha = glowA * 0.35f), Color.Transparent)),
+            radius = size.width * (0.36f + vigor * 0.22f),
+            center = Offset(cx + swayMid * 0.4f, base - h * 0.40f))
+        // 真实焰形：根部宽圆、腰部收、舌尖细长弯曲；摇曳随高度递增
+        fun flame(hh: Float, ww: Float, brush: Brush, tip: Float, mid: Float) {
             val path = Path().apply {
                 moveTo(cx - ww, base)
-                cubicTo(cx - ww, base - hh * 0.45f, cx - ww * 0.25f + sway, base - hh * 0.72f, cx + sway, base - hh)
-                cubicTo(cx + ww * 0.25f + sway, base - hh * 0.72f, cx + ww, base - hh * 0.45f, cx + ww, base)
-                cubicTo(cx + ww * 0.5f, base + hh * 0.05f, cx - ww * 0.5f, base + hh * 0.05f, cx - ww, base)
+                cubicTo(cx - ww * 1.05f, base - hh * 0.26f,
+                    cx - ww * 0.88f + mid, base - hh * 0.58f,
+                    cx + tip, base - hh)
+                cubicTo(cx + ww * 0.30f + mid, base - hh * 0.70f,
+                    cx + ww * 1.05f, base - hh * 0.28f,
+                    cx + ww, base)
+                cubicTo(cx + ww * 0.55f, base + hh * 0.045f,
+                    cx - ww * 0.55f, base + hh * 0.045f, cx - ww, base)
                 close() }
             drawPath(path, brush)
         }
-        val sway = swayAnim * (2f + vigor * 3f)
-        // 边缘柔和虚化：外层放大低透明叠绘
-        flame(h * 1.06f, w * 1.14f, Brush.verticalGradient(listOf(
-            Color(0xFFFF7A3D).copy(alpha = 0.16f * dim),
-            Color(0xFFFF9A4D).copy(alpha = 0.10f * dim))), sway)
+        // 外焰柔边虚化层
+        flame(h * 1.07f, w * 1.16f, Brush.verticalGradient(listOf(
+            Color(0xFFFF5A1F).copy(alpha = 0.20f * dim),
+            Color(0xFFFF7A2A).copy(alpha = 0.12f * dim))), swayTip * 1.1f, swayMid)
+        // 侧焰小舌：真实火焰的伴生火舌，偏一侧窜动
+        flame(h * 0.58f, w * 0.42f, Brush.verticalGradient(listOf(
+            Color(0xFFFFC46B).copy(alpha = 0.45f * dim),
+            Color(0xFFFF7A1F).copy(alpha = 0.40f * dim))),
+            swayTip * 1.5f + w * 0.85f, swayMid + w * 0.55f)
+        // 外焰：深橙→橙
         flame(h, w, Brush.verticalGradient(listOf(
-            Color(0xFFFFB35C).copy(alpha = 0.72f * dim),
-            Color(0xFFFF7A3D).copy(alpha = 0.82f * dim))), sway)
-        flame(h * 0.70f, w * 0.66f, Brush.verticalGradient(listOf(
-            Color(0xFFFFD98A).copy(alpha = 0.80f * dim),
-            Color(0xFFFFA63D).copy(alpha = 0.85f * dim))), sway * 0.7f)
-        flame(h * 0.42f, w * 0.40f, Brush.verticalGradient(listOf(
-            (if (level >= 15) Color.White else Color(0xFFFFE9B8)).copy(alpha = 0.88f * dim),
-            Color(0xFFFFC46B).copy(alpha = 0.80f * dim))), sway * 0.4f)
-        // 柔光火星：少而淡，随呼吸缓升
+            Color(0xFFFFB03A).copy(alpha = 0.78f * dim),
+            Color(0xFFFF7A1F).copy(alpha = 0.82f * dim),
+            Color(0xFFF04E12).copy(alpha = 0.80f * dim))), swayTip, swayMid)
+        // 内焰：金黄
+        flame(h * 0.72f, w * 0.68f, Brush.verticalGradient(listOf(
+            Color(0xFFFFE29A).copy(alpha = 0.82f * dim),
+            Color(0xFFFFBE3D).copy(alpha = 0.86f * dim),
+            Color(0xFFFF8A1F).copy(alpha = 0.80f * dim))), swayTip * 0.72f, swayMid * 0.7f)
+        // 焰心：近白暖芯（高等级更白）
+        flame(h * 0.44f, w * 0.40f, Brush.verticalGradient(listOf(
+            (if (level >= 15) Color.White else Color(0xFFFFF3D6)).copy(alpha = 0.90f * dim),
+            Color(0xFFFFD98A).copy(alpha = 0.82f * dim))), swayTip * 0.42f, swayMid * 0.4f)
+        // 根部蓝焰微光（真实火焰根部特征，极淡克制）
+        if (streak > 0) drawOval(
+            Brush.radialGradient(listOf(
+                Color(0xFF6AA8FF).copy(alpha = 0.20f * vigor), Color.Transparent)),
+            topLeft = Offset(cx - w * 0.55f, base - h * 0.10f),
+            size = androidx.compose.ui.geometry.Size(w * 1.1f, h * 0.16f))
+        // 火星上升：各自周期缓升、横飘、渐隐
         if (streak > 0) {
-            val sparks = minOf(2 + level / 2, 10)
+            val sparks = minOf(3 + level / 2, 11)
             for (i in 0 until sparks) {
-                val ang = i * 2.39996f
-                val r = size.width * (0.14f + (i % 4) * 0.045f)
-                drawCircle(Color(0xFFFFC46B).copy(alpha = 0.35f * vigor),
-                    radius = 2f + vigor * 1.5f,
-                    center = Offset(cx + kotlin.math.cos(ang) * r,
-                        base - h * (0.55f + (i % 3) * 0.16f) * breath))
+                val t = ((phase / (2 * Math.PI).toFloat()) + i * 0.618f) % 1f
+                val sx = cx + kotlin.math.sin(i * 2.39996f + phase * 0.7f) *
+                    size.width * (0.08f + (i % 4) * 0.035f) + swayTip * t
+                val sy = base - h * (0.55f + t * 0.75f)
+                drawCircle(Color(0xFFFFC46B).copy(alpha = (1f - t) * 0.55f * vigor),
+                    radius = (2.6f - t * 1.6f).coerceAtLeast(0.8f) * (size.width / 240f + 0.6f),
+                    center = Offset(sx, sy))
             }
         }
     }

@@ -47,19 +47,23 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
     val ui = Ui(palette, dark)
     // 光场背景
     Box(Modifier.fillMaxSize().background(ui.bg)) {
-        // 饱和光场：给真玻璃按钮可透射的底色（旧版 v1.32 同理）
+        // 氛围光场（高级化）：克制纵深三层——顶部微光、主色晕染、底部暖意，
+        // 饱和降低、过渡更长，玻璃按钮透出层次而不发脏；火苗暖光与之呼应。
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
+            ui.accent.copy(alpha = if (dark) 0.10f else 0.07f), Color.Transparent,
+            Color(0xFFFF8A3D).copy(alpha = if (dark) 0.045f else 0.03f)))))
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(
-            ui.accent.copy(alpha = if (dark) 0.22f else 0.17f), Color.Transparent),
-            center = androidx.compose.ui.geometry.Offset(200f, 100f), radius = 900f)))
+            ui.accent.copy(alpha = if (dark) 0.16f else 0.12f), Color.Transparent),
+            center = androidx.compose.ui.geometry.Offset(220f, 60f), radius = 1100f)))
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(
-            Color(palette.stops[3]).copy(alpha = if (dark) 0.19f else 0.14f), Color.Transparent),
-            center = androidx.compose.ui.geometry.Offset(1000f, 1600f), radius = 1000f)))
+            Color(palette.stops[3]).copy(alpha = if (dark) 0.12f else 0.09f), Color.Transparent),
+            center = androidx.compose.ui.geometry.Offset(1050f, 1700f), radius = 1200f)))
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(
-            Color(palette.stops[1]).copy(alpha = if (dark) 0.13f else 0.10f), Color.Transparent),
-            center = androidx.compose.ui.geometry.Offset(950f, 250f), radius = 750f)))
+            Color(0xFFFF9A4D).copy(alpha = if (dark) 0.07f else 0.05f), Color.Transparent),
+            center = androidx.compose.ui.geometry.Offset(120f, 1500f), radius = 900f)))
 
         val inMain = holder.screen == "main"
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 14.dp)) {
             if (inMain || holder.screen in listOf("settings", "legal", "flameLevels", "bankList"))
                 TopBar(ui, data, holder, dark, onToggleDark)
             Box(Modifier.weight(1f)) {
@@ -123,7 +127,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
             val detailRise by androidx.compose.animation.core.animateFloatAsState(
                 if (detailShown) 0f else 36f, Cos.sheetSpring(), label = "detailRise")
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = detailScrim))) {
-                Column(Modifier.fillMaxSize().padding(10.dp)
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 12.dp)
                     .offset(y = detailRise.dp)
                     .clip(RoundedCornerShape(Cos.RadiusSheet)).background(ui.bg)
                     .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
@@ -150,7 +154,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                     holder.screen = "main"; holder.tab = "today"; holder.bump() })
         }
         AnimatedVisibility(visible = holder.toast != null,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 70.dp),
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 18.dp),
             enter = slideInVertically(Cos.settleSpring()) { -it } +
                 fadeIn(androidx.compose.animation.core.tween(Cos.DurToast, easing = Cos.EaseFluid)),
             exit = slideOutVertically(
@@ -242,8 +246,7 @@ fun TopBar(ui: Ui, data: AppData, holder: Holder, dark: Boolean, onToggleDark: (
     // 打卡文字单行省略，日夜钮固定 48dp 完整可见可点。
     var cetWidthPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxWidth().statusBarsPadding()
-        .padding(horizontal = 14.dp, vertical = 8.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
         val cetW = if (cetWidthPx > 0f) with(density) { cetWidthPx.toDp() } else 118.dp
         val streakMax = (maxWidth - cetW - 48.dp - 16.dp).coerceAtLeast(76.dp)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -251,10 +254,13 @@ fun TopBar(ui: Ui, data: AppData, holder: Holder, dark: Boolean, onToggleDark: (
             LiquidSurface(ui, Modifier.widthIn(max = streakMax), radius = 999.dp,
                 hapticsOn = hapticsOn(data), onClick = {
                     holder.screen = "flameLevels"; holder.bump() }) {
-                Text("🔥 连续打卡 ${data.streak()} 天", fontSize = 14.sp, color = ui.buttonInk,
-                    maxLines = 1, softWrap = false,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                    FlameGraphic(flameLevel(data.streak()), 26, data.streak(), ui.dark)
+                    Text("连续打卡 ${data.streak()} 天", fontSize = 14.sp, color = ui.buttonInk,
+                        maxLines = 1, softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
             }
             Spacer(Modifier.weight(1f))
             Row(Modifier.buttonGlass(ui, 999.dp).padding(4.dp)
@@ -454,7 +460,7 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
                     fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (ui.dark) Color.White else Color(0xFF2F6BFF)) }
             Spacer(Modifier.height(12.dp))
             LiquidSurface(ui, Modifier.fillMaxWidth().height(58.dp), radius = 999.dp,
-                kind = BtnKind.Primary, hapticsOn = hapticsOn(data),
+                kind = BtnKind.Secondary, hapticsOn = hapticsOn(data),
                 onClick = { holder.tab = "quiz"; holder.bump() }) {
                 Text("去刷题", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     color = ui.buttonInk) }
@@ -653,9 +659,11 @@ fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
                 modifier = Modifier.weight(1f).padding(top = 10.dp))
             LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data), onClick = {
                 holder.screen = "flameLevels"; holder.bump() }) {
-                Text("🔥 Lv.$lv " + if (lv > 0) FLAME_LEVELS[lv - 1].second else "尚未点燃",
-                    fontSize = 14.sp, color = ui.buttonInk,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    FlameGraphic(lv, 26, streak, ui.dark)
+                    Text("Lv.$lv " + if (lv > 0) FLAME_LEVELS[lv - 1].second else "尚未点燃",
+                        fontSize = 14.sp, color = ui.buttonInk) } }
         }
         Text("正在备考${data.currentBank().short} · 词库共 ${counts[0]} 词",
             color = ui.muted, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))

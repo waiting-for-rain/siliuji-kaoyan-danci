@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlin.random.Random
 
-const val APP_VERSION = "1.41"
+const val APP_VERSION = "1.42"
 const val DICT_WORD_COUNT = 36976
 const val NTFY_TOPIC = "__NTFY_TOPIC__"
 val INTERVALS = intArrayOf(0, 1, 2, 4, 7, 15, 30)
