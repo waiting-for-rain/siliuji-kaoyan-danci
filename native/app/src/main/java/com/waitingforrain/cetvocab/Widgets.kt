@@ -3,6 +3,7 @@ package com.waitingforrain.cetvocab
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.getValue
@@ -25,7 +26,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun SectionTitle(ui: Ui, title: String, action: String? = null, onAction: (() -> Unit)? = null,
                  hapticsOn: Boolean = true) {
-    Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 10.dp),
+    Row(Modifier.fillMaxWidth().padding(top = Cos.SectionGap, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ui.ink,
             modifier = Modifier.weight(1f))
@@ -68,9 +69,11 @@ fun CircleBtn(ui: Ui, label: String, size: Int = 52, hapticsOn: Boolean = true, 
 }
 @Composable
 fun ProgressBar(ui: Ui, frac: Float, color: Color? = null) {
-    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
+    Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp))
         .background(if (ui.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f))) {
-        Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).fillMaxHeight()
+        val animFrac by animateFloatAsState(frac.coerceIn(0f, 1f),
+            spring(dampingRatio = 0.86f, stiffness = 300f), label = "progressFill")
+        Box(Modifier.fillMaxWidth(animFrac).fillMaxHeight()
             .clip(RoundedCornerShape(999.dp)).background(color ?: ui.accent))
     }
 }
@@ -93,13 +96,16 @@ fun SwitchPill(ui: Ui, on: Boolean, hapticsOn: Boolean = true, onToggle: () -> U
         bgColor = fill, selected = on, hapticsOn = hapticsOn, onClick = onToggle) {
         Box(Modifier.fillMaxSize().padding(3.dp), contentAlignment = Alignment.CenterStart) {
             Box(Modifier.offset(x = knobX.dp).size(26.dp).clip(CircleShape)
-                .background(if (on) ui.green else Color(0xFFB9B9C2)))
+                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f),
+                    if (on) ui.green else Color(0xFFC6C6CF)))))
         }
     }
 }
 @Composable
 fun DividerLine(ui: Ui) {
-    Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.7.dp).background(ui.divider))
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.7.dp).background(
+        Brush.horizontalGradient(listOf(ui.divider, ui.divider.copy(alpha = 0.25f),
+            Color.Transparent))))
 }
 
 // 芯片分行：不用 FlowRow（其测量缓存与滚动列/异步内容变更相撞时
