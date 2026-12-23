@@ -226,7 +226,7 @@ fun LearnDoneScreen(ui: Ui, data: AppData, holder: Holder) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
-        FlameGraphic(flameLevel(data.streak()), 130)
+        FlameGraphic(flameLevel(data.streak()), 130, data.streak(), ui.dark)
         Text("背完了", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = ui.ink)
         if (s != null) Text(
             "${s.total} 个词都背完了。认识 ${s.knownMarks} 个 · 不认识 ${s.unknownMarks} 个" +
