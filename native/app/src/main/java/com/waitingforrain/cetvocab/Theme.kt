@@ -3,6 +3,7 @@ package com.waitingforrain.cetvocab
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,7 +61,21 @@ data class Ui(val palette: Palette, val dark: Boolean) {
         return if (palette.id == "wujie") Brush.linearGradient(listOf(Color(0xFF3B82F6), Color(0xFF2F6BFF)))
         else Brush.linearGradient(stops)
     }
+    // v1.36 用户定：所有按键背景统一白色磨砂微微透明（深色下亦然），
+    // 按键内文字改深色保证可读；页面/卡片背景保持原样不变。
+    val buttonInk = Color(0xFF17171C)
+    val buttonMuted = Color(0xFF5A5A63)
+    val buttonEdge = Color.Black.copy(alpha = 0.08f)
+    fun buttonBrush(selected: Boolean = false): Brush = Brush.linearGradient(listOf(
+        Color.White.copy(alpha = if (selected) 0.94f else 0.84f),
+        Color.White.copy(alpha = if (selected) 0.80f else 0.64f)))
 }
+
+fun Modifier.buttonGlass(ui: Ui, radius: Dp = 999.dp): Modifier = this
+    .shadow(4.dp, RoundedCornerShape(radius), clip = false)
+    .clip(RoundedCornerShape(radius))
+    .background(ui.buttonBrush())
+    .border(1.dp, ui.buttonEdge, RoundedCornerShape(radius))
 
 fun Modifier.glass(ui: Ui, radius: Dp = 26.dp): Modifier = this
     .shadow(if (ui.dark) 2.dp else 6.dp, RoundedCornerShape(radius), clip = false)
@@ -77,6 +92,7 @@ fun LiquidSurface(
     radius: Dp = 999.dp,
     bg: Brush? = null,
     bgColor: Color? = null,
+    selected: Boolean = false,
     enabled: Boolean = true,
     hapticsOn: Boolean = true,
     onClick: () -> Unit,
@@ -89,46 +105,69 @@ fun LiquidSurface(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     var drag by remember { mutableStateOf(Offset.Zero) }
+    var velocity by remember { mutableStateOf(Offset.Zero) }
     var sizePx by remember { mutableStateOf(Offset(1f, 1f)) }
+    // ColorOS 17 柔性反馈（公开拆解+视频反推，非官方参数）：按下零延迟快响应，
+    // 松手快速回弹带轻微过冲；形变绑触点轨迹与速度/惯性，慢拖有阻力、快甩更活。
     val press by animateFloatAsState(if (pressed) 1f else 0f,
-        spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium), label = "press")
+        if (pressed) spring(dampingRatio = 0.86f, stiffness = 950f)
+        else spring(dampingRatio = 0.62f, stiffness = 520f), label = "press")
+    val dragAnim by animateOffsetAsState(if (pressed) drag else Offset.Zero,
+        if (pressed) spring(dampingRatio = 0.92f, stiffness = 1600f)
+        else spring(dampingRatio = 0.60f, stiffness = 480f), label = "drag")
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(pressed) {
         if (pressed && enabled && hapticsOn)
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (!pressed && drag != Offset.Zero) drag = Offset.Zero
+        if (!pressed) { drag = Offset.Zero; velocity = Offset.Zero }
     }
     Box(
         modifier = modifier
             .graphicsLayer {
-                val nx = (drag.x / sizePx.x).coerceIn(-0.6f, 0.6f)
-                val ny = (drag.y / sizePx.y).coerceIn(-0.6f, 0.6f)
-                scaleX = 1f - 0.035f * press + abs(nx) * 0.10f * press
-                scaleY = 1f - 0.045f * press + abs(ny) * 0.08f * press
-                translationX = nx * 10f * press
-                translationY = ny * 8f * press
+                // 形变量随位移连续饱和，速度只做小幅增益；远端锚定、形变不出轮廓
+                val vx = (velocity.x / 2600f).coerceIn(-0.35f, 0.35f)
+                val vy = (velocity.y / 2600f).coerceIn(-0.35f, 0.35f)
+                val nx = ((dragAnim.x / sizePx.x) + vx * 0.35f).coerceIn(-0.65f, 0.65f)
+                val ny = ((dragAnim.y / sizePx.y) + vy * 0.35f).coerceIn(-0.65f, 0.65f)
+                scaleX = 1f - 0.020f * press + abs(nx) * 0.055f * press
+                scaleY = 1f - 0.028f * press + abs(ny) * 0.045f * press
+                translationX = nx * 7f * press
+                translationY = ny * 5f * press
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
-                    0.5f - nx * 0.35f, 0.5f - ny * 0.35f)
+                    0.5f - nx * 0.38f, 0.5f - ny * 0.38f)
                 alpha = if (enabled) 1f else 0.45f
             }
-            .shadow(4.dp, RoundedCornerShape(radius), clip = false)
+            .shadow((4f - 2.2f * press).dp, RoundedCornerShape(radius), clip = false)
             .clip(RoundedCornerShape(radius))
-            .then(if (bg != null) Modifier.background(bg)
-                  else if (bgColor != null) Modifier.background(bgColor)
-                  else Modifier.background(ui.glassBrush()))
-            .border(1.dp, ui.glassEdge, RoundedCornerShape(radius))
+            // 全按键白磨砂微微透明为底；语义色（危险/答对答错）只作薄 tint 叠加
+            .background(ui.buttonBrush(selected))
+            .then(if (bgColor != null && bgColor != Color.Transparent)
+                      Modifier.background(bgColor.copy(alpha = minOf(bgColor.alpha, 0.30f)))
+                  else Modifier)
+            .border(if (selected) 1.5.dp else 1.dp,
+                if (selected) ui.accent.copy(alpha = 0.55f) else ui.buttonEdge,
+                RoundedCornerShape(radius))
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 awaitPointerEventScope {
+                    var lastPos: Offset? = null; var lastTime = 0L
                     while (true) {
                         val ev = awaitPointerEvent(PointerEventPass.Initial)
                         val ch = ev.changes.firstOrNull() ?: continue
                         val sp = Offset(size.width.toFloat(), size.height.toFloat())
                         if (sp != sizePx) sizePx = sp
-                        val d = if (ch.pressed)
-                            ch.position - Offset(size.width / 2f, size.height / 2f)
-                        else Offset.Zero
-                        if (d != drag) drag = d
+                        if (ch.pressed) {
+                            val now = ch.uptimeMillis
+                            val lp = lastPos
+                            if (lp != null && now > lastTime) {
+                                val inst = (ch.position - lp) * (1000f / (now - lastTime))
+                                // 速度平滑：跟手但不抖，形变绑轨迹加速度/惯性
+                                velocity = velocity * 0.55f + inst * 0.45f
+                            }
+                            lastPos = ch.position; lastTime = now
+                            val d = ch.position - Offset(size.width / 2f, size.height / 2f)
+                            if (d != drag) drag = d
+                        } else { lastPos = null; lastTime = 0L }
                     }
                 }
             }
@@ -136,9 +175,19 @@ fun LiquidSurface(
                 enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        // 按下压暗层 + 触点光
-        if (press > 0.01f) Box(Modifier.matchParentSize()
-            .background(Color.Black.copy(alpha = 0.10f * press)))
+        // 凝光视效近似：底部弧光常驻微光 + 按下触点光扩散/涟漪 + 轻压暗
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
+            Color.Transparent, Color.Transparent,
+            ui.accent.copy(alpha = 0.05f + 0.05f * press)))))
+        if (press > 0.01f) {
+            val center = Offset(sizePx.x / 2f + dragAnim.x, sizePx.y / 2f + dragAnim.y)
+            Box(Modifier.matchParentSize().background(Brush.radialGradient(
+                listOf(ui.accent.copy(alpha = 0.14f * press),
+                       Color.White.copy(alpha = 0.10f * press), Color.Transparent),
+                center = center, radius = maxOf(sizePx.x, sizePx.y) * 0.72f)))
+            Box(Modifier.matchParentSize()
+                .background(Color.Black.copy(alpha = 0.055f * press)))
+        }
         content()
     }
 }

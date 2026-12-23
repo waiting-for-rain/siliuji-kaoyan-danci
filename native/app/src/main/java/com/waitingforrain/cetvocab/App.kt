@@ -2,6 +2,9 @@ package com.waitingforrain.cetvocab
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -19,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -56,11 +60,26 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                 TopBar(ui, data, holder, dark, onToggleDark)
             Box(Modifier.weight(1f)) {
                 when (holder.screen) {
-                    "main" -> when (holder.tab) {
-                        "today" -> TodayScreen(ui, data, holder)
-                        "quiz" -> QuizSetup(ui, data, holder)
-                        "bank" -> BankScreen(ui, data, holder)
-                        else -> MeScreen(ui, data, holder)
+                    "main" -> {
+                        val tabOrder = listOf("today", "quiz", "bank", "me")
+                        AnimatedContent(targetState = holder.tab, label = "tabTransition",
+                            transitionSpec = {
+                                val dir = if (tabOrder.indexOf(targetState) >=
+                                    tabOrder.indexOf(initialState)) 1 else -1
+                                (slideInHorizontally(
+                                    spring(dampingRatio = 0.86f, stiffness = 340f)) { dir * it / 9 } +
+                                 fadeIn(androidx.compose.animation.core.tween(260))) togetherWith
+                                (slideOutHorizontally(
+                                    spring(dampingRatio = 0.90f, stiffness = 380f)) { -dir * it / 16 } +
+                                 fadeOut(androidx.compose.animation.core.tween(200)))
+                            }) { tab ->
+                            when (tab) {
+                                "today" -> TodayScreen(ui, data, holder)
+                                "quiz" -> QuizSetup(ui, data, holder)
+                                "bank" -> BankScreen(ui, data, holder)
+                                else -> MeScreen(ui, data, holder)
+                            }
+                        }
                     }
                     "learn" -> LearnScreen(ui, data, holder)
                     "summary" -> SummaryScreen(ui, data, holder)
@@ -162,39 +181,49 @@ fun EmptyScreen(ui: Ui, data: AppData, holder: Holder, text: String) {
 
 @Composable
 fun TopBar(ui: Ui, data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Unit) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding()
-        .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        // 连续打卡胶囊
-        LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data), onClick = {
-            holder.screen = "flameLevels"; holder.bump() }) {
-            Text("🔥 连续打卡 ${data.streak()} 天", fontSize = 14.sp, color = ui.ink,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
-        }
-        Spacer(Modifier.weight(1f))
-        // 四级/六级胶囊（无顶栏搜索钮——用户四点之二）
-        Row(Modifier.glass(ui, 999.dp).padding(4.dp)) {
-            listOf("cet4" to "四级", "cet6" to "六级").forEach { (level, label) ->
-                val selected = data.currentBank().level == level
-                LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
-                    bg = if (selected) ui.accentBrush() else null,
-                    bgColor = if (selected) null else Color.Transparent,
-                    onClick = {
-                        val kind = if (data.currentBank().core) "core" else "full"
-                        val id = "$level-$kind"
-                        if (id != data.currentBank().id) {
-                            data.state.put("bankId", id).put("level", level)
-                            holder.session = null; holder.quiz = null; data.save()
-                            holder.showToast("已切换到${bankById(id)?.name}")
-                        } }) {
-                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = if (selected) Color.White else ui.muted,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    // v1.36 修复日夜钮被吞：旧版打卡胶囊+四六级胶囊固有宽度之和超屏宽，
+    // 把右侧日夜钮挤出屏幕只露一条边。现按实测四六级胶囊宽给打卡胶囊封顶，
+    // 打卡文字单行省略，日夜钮固定 48dp 完整可见可点。
+    var cetWidthPx by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth().statusBarsPadding()
+        .padding(horizontal = 14.dp, vertical = 8.dp)) {
+        val cetW = if (cetWidthPx > 0f) with(density) { cetWidthPx.toDp() } else 118.dp
+        val streakMax = (maxWidth - cetW - 48.dp - 16.dp).coerceAtLeast(76.dp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LiquidSurface(ui, Modifier.widthIn(max = streakMax), radius = 999.dp,
+                hapticsOn = hapticsOn(data), onClick = {
+                    holder.screen = "flameLevels"; holder.bump() }) {
+                Text("🔥 连续打卡 ${data.streak()} 天", fontSize = 14.sp, color = ui.buttonInk,
+                    maxLines = 1, softWrap = false,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.buttonGlass(ui, 999.dp).padding(4.dp)
+                .onSizeChanged { cetWidthPx = it.width.toFloat() }) {
+                listOf("cet4" to "四级", "cet6" to "六级").forEach { (level, label) ->
+                    val selected = data.currentBank().level == level
+                    LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
+                        selected = selected,
+                        onClick = {
+                            val kind = if (data.currentBank().core) "core" else "full"
+                            val id = "$level-$kind"
+                            if (id != data.currentBank().id) {
+                                data.state.put("bankId", id).put("level", level)
+                                holder.session = null; holder.quiz = null; data.save()
+                                holder.showToast("已切换到${bankById(id)?.name}")
+                            } }) {
+                        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, softWrap = false,
+                            color = if (selected) ui.link else ui.buttonMuted,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
                 }
             }
+            CircleBtn(ui, if (dark) "☀" else "☾", 48, hapticsOn(data)) { onToggleDark() }
         }
-        CircleBtn(ui, if (dark) "☀" else "☾", 48, hapticsOn(data)) { onToggleDark() }
     }
 }
 
@@ -204,6 +233,7 @@ fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
     val icons = listOf("▦", "✎", "▤", "◉")
     val selected = tabs.indexOfFirst { it.first == holder.tab }.coerceAtLeast(0)
     var dragX by remember { mutableFloatStateOf(0f) }
+    var dragVel by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val itemW = 72.dp
@@ -214,31 +244,42 @@ fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // 中央胶囊（无左侧圆钮——用户四点之一，底栏最初样式）
-        Box(Modifier.glass(ui, 999.dp).padding(6.dp)
+        Box(Modifier.buttonGlass(ui, 999.dp).padding(6.dp)
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
-                    onDragStart = { dragging = true },
+                    onDragStart = { dragging = true; dragVel = 0f },
                     onDragEnd = {
                         val step = with(density) { itemW.toPx() }
                         val target = (selected + (dragX / step).roundToInt()).coerceIn(0, 3)
-                        dragX = 0f; dragging = false
+                        dragX = 0f; dragVel = 0f; dragging = false
                         if (tabs[target].first != holder.tab) {
                             holder.tab = tabs[target].first
                             if (holder.tab == "bank") { holder.bankCat = null }
                             holder.bump()
                         }
                     },
-                    onDragCancel = { dragX = 0f; dragging = false }
-                ) { _, amount -> dragX += amount }
+                    onDragCancel = { dragX = 0f; dragVel = 0f; dragging = false }
+                ) { _, amount -> dragX += amount; dragVel = dragVel * 0.6f + amount * 0.4f }
             }) {
             val stepPx = with(density) { itemW.toPx() }
-            val indicatorX = (selected * stepPx + if (dragging) dragX else 0f)
+            val targetX = (selected * stepPx + if (dragging) dragX else 0f)
                 .coerceIn(0f, stepPx * 3)
-            val stretch = if (dragging) 1f + kotlin.math.abs(dragX) / stepPx * 0.35f else 1f
-            Box(Modifier.offset { IntOffset(indicatorX.roundToInt(), 0) }
-                .size(width = itemW, height = 52.dp)
+            // 胶囊液态流动：拖动直跟手，松手弹簧落定轻过冲；拉伸随位移+速度连续
+            val indicatorX by androidx.compose.animation.core.animateFloatAsState(targetX,
+                if (dragging) androidx.compose.animation.core.snap()
+                else spring(dampingRatio = 0.66f, stiffness = 420f), label = "dockIndicator")
+            val stretch = if (dragging)
+                1f + (kotlin.math.abs(dragX) / stepPx * 0.16f +
+                      kotlin.math.abs(dragVel) / stepPx * 0.55f).coerceAtMost(0.30f) else 1f
+            val stretchAnim by androidx.compose.animation.core.animateFloatAsState(stretch,
+                spring(dampingRatio = 0.70f, stiffness = 520f), label = "dockStretch")
+            Box(Modifier.offset { IntOffset(
+                    (indicatorX - (stretchAnim - 1f) * stepPx / 2f).roundToInt(), 0) }
+                .size(width = itemW * stretchAnim, height = 52.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(ui.accent.copy(alpha = 0.16f)))
+                .background(ui.accent.copy(alpha = 0.18f))
+                .border(1.dp, ui.accent.copy(alpha = 0.35f),
+                    RoundedCornerShape(999.dp)))
             Row {
                 tabs.forEachIndexed { i, (id, label) ->
                     val sel = i == selected
@@ -250,12 +291,16 @@ fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
                             holder.bump() },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center) {
+                        val prox = 1f - (kotlin.math.abs(indicatorX / stepPx - i)
+                            .coerceIn(0f, 1f))
+                        val lens = 1f + prox * prox * 0.16f
                         Text(icons[i], fontSize = 19.sp,
                             fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                            color = if (sel) ui.accent else ui.muted)
+                            color = if (sel) ui.link else ui.buttonMuted,
+                            modifier = Modifier.graphicsLayerScale(lens))
                         Text(label, fontSize = 11.sp,
                             fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                            color = if (sel) ui.accent else ui.muted)
+                            color = if (sel) ui.link else ui.buttonMuted)
                     }
                 }
             }
@@ -313,7 +358,7 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
         LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp, hapticsOn = hapticsOn(data),
             onClick = { holder.searchFrom = "today"; holder.screen = "search"; holder.bump() }) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
-                Text("🔍 查单词：输入英文或中文…", color = ui.muted, fontSize = 15.sp) }
+                Text("🔍 查单词：输入英文或中文…", color = ui.buttonMuted, fontSize = 15.sp) }
         }
         Spacer(Modifier.height(16.dp))
         // 三联统计
@@ -335,20 +380,20 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
             }
         }
         Spacer(Modifier.height(16.dp))
-        // 中部按钮区白色（用户四点之四：深色下亦白面深字）
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-            .background(Color.White).padding(18.dp)) {
+        // v1.36：中部容器背景改回原玻璃卡，只按键面白磨砂（用户：所有按键白磨砂、
+        // 不是只换这一处，这个背景改回去）
+        Column(Modifier.fillMaxWidth().glass(ui, 26.dp).padding(18.dp)) {
             LiquidSurface(ui, Modifier.fillMaxWidth().height(58.dp), radius = 999.dp,
-                bgColor = Color.White, enabled = !complete, hapticsOn = hapticsOn(data),
+                selected = true, enabled = !complete, hapticsOn = hapticsOn(data),
                 onClick = { holder.startDaily() }) {
                 Text(when { complete -> "今日任务已完成"; started -> "继续背词"; else -> "开始背词" },
                     fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2F6BFF)) }
             Spacer(Modifier.height(12.dp))
             LiquidSurface(ui, Modifier.fillMaxWidth().height(58.dp), radius = 999.dp,
-                bgColor = Color(0xFFF2F2F4), hapticsOn = hapticsOn(data),
+                hapticsOn = hapticsOn(data),
                 onClick = { holder.tab = "quiz"; holder.bump() }) {
                 Text("去刷题", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF333338)) }
+                    color = ui.buttonInk) }
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -357,7 +402,7 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
                     holder.article != null -> " · 短文用的最近一篇"
                     else -> " · 短文未拉到" },
                 fontSize = 13.sp, color = ui.muted, modifier = Modifier.weight(1f))
-            LiquidSurface(ui, radius = 999.dp, bgColor = Color.Transparent,
+            LiquidSurface(ui, radius = 999.dp,
                 hapticsOn = hapticsOn(data), onClick = {
                     scope.launch {
                         withContext(Dispatchers.IO) {
@@ -411,23 +456,23 @@ fun BankScreen(ui: Ui, data: AppData, holder: Holder) {
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(bank.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ui.ink)
+                        Text(bank.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ui.buttonInk)
                         if (current) Badge(ui, "正在背", ui.accent)
                     }
-                    Text("${words.size} 词 · 已学 $learned 词", fontSize = 14.sp, color = ui.muted,
+                    Text("${words.size} 词 · 已学 $learned 词", fontSize = 14.sp, color = ui.buttonMuted,
                         modifier = Modifier.padding(top = 4.dp))
-                    Text(bank.desc, fontSize = 13.sp, color = ui.muted,
+                    Text(bank.desc, fontSize = 13.sp, color = ui.buttonMuted,
                         modifier = Modifier.padding(top = 2.dp))
                     Spacer(Modifier.height(14.dp))
                     LiquidSurface(ui, Modifier.fillMaxWidth().height(48.dp), radius = 999.dp,
-                        bg = if (current) null else ui.accentBrush(), enabled = !current,
+                        selected = !current, enabled = !current,
                         hapticsOn = hapticsOn(data), onClick = {
                             data.state.put("bankId", bank.id).put("level", bank.level)
                             holder.session = null; holder.quiz = null; data.save()
                             holder.showToast("已切换到${bank.name}") }) {
                         Text(if (current) "正在背这个词库" else "背这个词库",
                             fontWeight = FontWeight.Bold,
-                            color = if (current) ui.muted else Color.White) }
+                            color = if (current) ui.buttonMuted else ui.link) }
                 }
             }
         }
@@ -435,8 +480,8 @@ fun BankScreen(ui: Ui, data: AppData, holder: Holder) {
             onClick = { holder.searchFrom = "bank"; holder.screen = "search"; holder.bump() }) {
             Column(Modifier.fillMaxWidth().padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("英汉词典", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ui.ink)
-                Text("$DICT_WORD_COUNT 词 · 只查词不背诵", fontSize = 14.sp, color = ui.muted,
+                Text("英汉词典", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ui.buttonInk)
+                Text("$DICT_WORD_COUNT 词 · 只查词不背诵", fontSize = 14.sp, color = ui.buttonMuted,
                     modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(14.dp))
                 Text("查单词", fontWeight = FontWeight.Bold, color = ui.link)
@@ -475,14 +520,14 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
             holder.session = null; holder.quiz = null; data.save()
             holder.showToast("已切换到${bank.name}") }
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.glass(ui, 999.dp).padding(horizontal = 18.dp, vertical = 14.dp),
+        Row(Modifier.buttonGlass(ui, 999.dp).padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("🔍 ", color = ui.muted)
+            Text("🔍 ", color = ui.buttonMuted)
             Box(Modifier.weight(1f)) {
-                if (holder.bankQuery.isEmpty()) Text("在本词库里搜…", color = ui.muted)
+                if (holder.bankQuery.isEmpty()) Text("在本词库里搜…", color = ui.buttonMuted)
                 BasicTextField(holder.bankQuery, { holder.bankQuery = it; holder.bankShown = 200; holder.bump() },
                     singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = ui.ink, fontSize = 16.sp),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = ui.buttonInk, fontSize = 16.sp),
                     modifier = Modifier.fillMaxWidth())
             }
         }
@@ -498,13 +543,13 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
             filtered.take(holder.bankShown).forEachIndexed { i, w ->
                 if (i > 0) { Spacer(Modifier.height(3.dp)); DividerLine(ui); Spacer(Modifier.height(3.dp)) }
                 LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 14.dp,
-                    bgColor = Color.Transparent, hapticsOn = hapticsOn(data), onClick = {
+                    hapticsOn = hapticsOn(data), onClick = {
                         holder.detailStack.add(w to "full|${bank.progKey}"); holder.bump() }) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(w.word, fontFamily = PrintFont, fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold, color = ui.ink)
+                                fontWeight = FontWeight.Bold, color = ui.buttonInk)
                             val st = status(w)
                             Badge(ui, if (st == "学习中")
                                 "学习中 · ${rows.optJSONObject(w.word)?.optInt("stage")}/6" else st,
@@ -514,8 +559,8 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
                             ExamBadges(ui, data, w.word)
                         }
                         if (w.phonetic.isNotEmpty())
-                            Text(w.phonetic, fontSize = 12.sp, color = ui.muted)
-                        Text(shortMeaning(data, w), fontSize = 13.sp, color = ui.muted, maxLines = 1)
+                            Text(w.phonetic, fontSize = 12.sp, color = ui.buttonMuted)
+                        Text(shortMeaning(data, w), fontSize = 13.sp, color = ui.buttonMuted, maxLines = 1)
                     }
                 }
             }
@@ -545,7 +590,7 @@ fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
             LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data), onClick = {
                 holder.screen = "flameLevels"; holder.bump() }) {
                 Text("🔥 Lv.$lv " + if (lv > 0) FLAME_LEVELS[lv - 1].second else "尚未点燃",
-                    fontSize = 14.sp, color = ui.ink,
+                    fontSize = 14.sp, color = ui.buttonInk,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
         }
         Text("正在备考${data.currentBank().short} · 词库共 ${counts[0]} 词",
@@ -581,14 +626,17 @@ fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
             onClick = { holder.screen = "settings"; holder.bump() }) {
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("设置", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ui.ink)
+                    Text("设置", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ui.buttonInk)
                     val palette = PALETTES.firstOrNull {
                         it.id == data.prefs.optString("cet-palette") } ?: PALETTES[0]
                     Text("${palette.name} · 震动${if (hapticsOn(data)) "开" else "关"}",
-                        fontSize = 13.sp, color = ui.muted) }
-                Text("›", fontSize = 22.sp, color = ui.muted)
+                        fontSize = 13.sp, color = ui.buttonMuted) }
+                Text("›", fontSize = 22.sp, color = ui.buttonMuted)
             }
         }
         Spacer(Modifier.height(120.dp))
     }
 }
+
+fun Modifier.graphicsLayerScale(scale: Float): Modifier =
+    this.graphicsLayer { scaleX = scale; scaleY = scale }

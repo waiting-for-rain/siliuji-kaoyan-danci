@@ -3,6 +3,11 @@ package com.waitingforrain.cetvocab
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -185,7 +190,7 @@ fun ArticleSection(ui: Ui, data: AppData, holder: Holder) {
                 WrapChips(targets.sorted(), maxCharsPerRow = 34) { w ->
                     LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
                         onClick = { holder.articleWord = w; holder.bump() }) {
-                        Text(w, fontFamily = PrintFont, fontSize = 13.sp, color = ui.ink,
+                        Text(w, fontFamily = PrintFont, fontSize = 13.sp, color = ui.buttonInk,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) }
                 }
             }
@@ -230,11 +235,21 @@ fun ArticleWordPopup(ui: Ui, data: AppData, holder: Holder, word: String) {
 
 @Composable
 fun BottomSheet(ui: Ui, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f))
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val scrim by animateFloatAsState(if (shown) 0.42f else 0f,
+        tween(260, easing = FastOutSlowInEasing), label = "sheetScrim")
+    val rise by animateFloatAsState(if (shown) 0f else 56f,
+        spring(dampingRatio = 0.82f, stiffness = 330f), label = "sheetRise")
+    val sheetScale by animateFloatAsState(if (shown) 1f else 0.985f,
+        spring(dampingRatio = 0.86f, stiffness = 360f), label = "sheetScale")
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim))
         .clickable(interactionSource = remember { MutableInteractionSource() },
             indication = null) { onDismiss() },
         contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.fillMaxWidth().padding(10.dp)
+            .offset(y = rise.dp)
+            .graphicsLayer { scaleX = sheetScale; scaleY = sheetScale }
             .clip(RoundedCornerShape(30.dp)).background(ui.cardSolid)
             .clickable(interactionSource = remember { MutableInteractionSource() },
                 indication = null) { }
@@ -357,16 +372,16 @@ fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CircleBtn(ui, "‹", 48, hapticsOn(data)) {
                 holder.screen = "main"; holder.tab = holder.searchFrom; holder.bump() }
-            Row(Modifier.weight(1f).glass(ui, 999.dp).padding(horizontal = 18.dp, vertical = 14.dp),
+            Row(Modifier.weight(1f).buttonGlass(ui, 999.dp).padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("🔍 ", color = ui.muted)
+                Text("🔍 ", color = ui.buttonMuted)
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("查单词：输入英文或中文…", color = ui.muted)
+                    if (query.isEmpty()) Text("查单词：输入英文或中文…", color = ui.buttonMuted)
                     BasicTextField(query, { query = it }, singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(color = ui.ink, fontSize = 16.sp),
+                        textStyle = androidx.compose.ui.text.TextStyle(color = ui.buttonInk, fontSize = 16.sp),
                         modifier = Modifier.fillMaxWidth())
                 }
-                if (query.isNotEmpty()) Text("✕", color = ui.muted,
+                if (query.isNotEmpty()) Text("✕", color = ui.buttonMuted,
                     modifier = Modifier.clickable { query = "" }.padding(4.dp))
             }
         }
@@ -390,12 +405,12 @@ fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
                             Row(verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(row[0], fontFamily = PrintFont, fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold, color = ui.ink)
+                                    fontWeight = FontWeight.Bold, color = ui.buttonInk)
                                 ExamBadges(ui, data, row[0])
                                 if (row.size > 3 && row[3].isNotEmpty()) Badge(ui, row[3], ui.muted)
                             }
-                            if (row[1].isNotEmpty()) Text(row[1], fontSize = 13.sp, color = ui.muted)
-                            Text(shortMeaning(data, e), fontSize = 14.sp, color = ui.muted, maxLines = 2)
+                            if (row[1].isNotEmpty()) Text(row[1], fontSize = 13.sp, color = ui.buttonMuted)
+                            Text(shortMeaning(data, e), fontSize = 14.sp, color = ui.buttonMuted, maxLines = 2)
                         }
                     }
                 }

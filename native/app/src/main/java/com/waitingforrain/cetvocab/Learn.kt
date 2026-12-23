@@ -131,7 +131,7 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
                             onClick = { holder.answerEasy() }) {
-                            Text("太简单，已掌握", fontSize = 14.sp, color = ui.muted,
+                            Text("太简单，已掌握", fontSize = 14.sp, color = ui.buttonMuted,
                                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) }
                     }
                 }
@@ -161,10 +161,10 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
             } else {
                 val selected = s.verdict == "unknown"
                 LiquidSurface(ui, Modifier.height(54.dp), radius = 999.dp,
-                    bgColor = if (selected) ui.danger else ui.danger.copy(alpha = 0.13f),
+                    bgColor = ui.danger.copy(alpha = if (selected) 0.30f else 0.13f), selected = selected,
                     hapticsOn = hapticsOn(data), onClick = { holder.toggleUnknownInDetail() }) {
                     Text("✕ 不认识", fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                        color = if (selected) Color.White else ui.danger,
+                        color = ui.danger,
                         modifier = Modifier.padding(horizontal = 18.dp)) }
                 PrimaryBtn(ui, "下一个", Modifier.weight(1f), hapticsOn = hapticsOn(data)) {
                     holder.passCurrent() }
@@ -332,7 +332,7 @@ fun QuizRun(ui: Ui, data: AppData, holder: Holder) {
                 bgColor = bg, enabled = picked == null, hapticsOn = hapticsOn(data),
                 onClick = { qq.picked = opt; holder.bump() }) {
                 Text(opt, fontFamily = if (qq.type == "cn2en") PrintFont else null,
-                    fontSize = 16.sp, color = ui.ink,
+                    fontSize = 16.sp, color = ui.buttonInk,
                     modifier = Modifier.fillMaxWidth().padding(18.dp))
             }
         }
@@ -383,13 +383,13 @@ fun QuizResult(ui: Ui, data: AppData, holder: Holder) {
                 wrong.forEachIndexed { i, qq ->
                     if (i > 0) { Spacer(Modifier.height(4.dp)); DividerLine(ui); Spacer(Modifier.height(4.dp)) }
                     LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 14.dp,
-                        bgColor = Color.Transparent, hapticsOn = hapticsOn(data), onClick = {
+                        hapticsOn = hapticsOn(data), onClick = {
                             holder.detailStack.add(qq.word to "full|${data.currentBank().progKey}")
                             holder.bump() }) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                             Text(qq.word.word, fontFamily = PrintFont, fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold, color = ui.ink)
-                            Text(shortMeaning(data, qq.word), fontSize = 13.sp, color = ui.muted)
+                                fontWeight = FontWeight.Bold, color = ui.buttonInk)
+                            Text(shortMeaning(data, qq.word), fontSize = 13.sp, color = ui.buttonMuted)
                         } }
                 }
             }

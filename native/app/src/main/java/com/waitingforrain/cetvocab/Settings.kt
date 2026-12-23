@@ -93,11 +93,11 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
                                 .background(Brush.linearGradient(p.stops.map { Color(it) })))
                             Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(p.name, fontWeight = FontWeight.Bold, color = ui.ink,
+                                Text(p.name, fontWeight = FontWeight.Bold, color = ui.buttonInk,
                                     modifier = Modifier.weight(1f))
                                 if (p.id == current) Badge(ui, "当前", ui.accent)
                             }
-                            Text(p.desc, fontSize = 12.sp, color = ui.muted)
+                            Text(p.desc, fontSize = 12.sp, color = ui.buttonMuted)
                         }
                     }
                 }
@@ -109,12 +109,12 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
             LEGAL.forEachIndexed { i, page ->
                 if (i > 0) { Spacer(Modifier.height(6.dp)); DividerLine(ui); Spacer(Modifier.height(6.dp)) }
                 LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 14.dp,
-                    bgColor = Color.Transparent, hapticsOn = hapticsOn(data), onClick = {
+                    hapticsOn = hapticsOn(data), onClick = {
                         holder.legalId = page.first; holder.screen = "legal"; holder.bump() }) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(page.second, fontSize = 16.sp, color = ui.ink, modifier = Modifier.weight(1f))
-                        Text("›", fontSize = 20.sp, color = ui.muted)
+                        Text(page.second, fontSize = 16.sp, color = ui.buttonInk, modifier = Modifier.weight(1f))
+                        Text("›", fontSize = 20.sp, color = ui.buttonMuted)
                     }
                 }
             }

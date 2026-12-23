@@ -28,11 +28,11 @@ fun AudioBtns(ui: Ui, data: AppData, word: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
             onClick = { Audio.playSingle(ctx, word, 2) }) {
-            Text("🔊 美式", fontSize = 14.sp, color = ui.ink,
+            Text("🔊 美式", fontSize = 14.sp, color = ui.buttonInk,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) }
         LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
             onClick = { Audio.playSingle(ctx, word, 1) }) {
-            Text("🔊 英式", fontSize = 14.sp, color = ui.ink,
+            Text("🔊 英式", fontSize = 14.sp, color = ui.buttonInk,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) }
     }
 }
@@ -42,9 +42,9 @@ fun WordChip(ui: Ui, data: AppData, word: String, onOpen: (String) -> Unit) {
     val e = remember(word) { resolveEntry(data, word) }
     LiquidSurface(ui, radius = 16.dp, hapticsOn = hapticsOn(data), onClick = { onOpen(word) }) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(word, fontFamily = PrintFont, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ui.ink)
+            Text(word, fontFamily = PrintFont, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ui.buttonInk)
             val sm = shortMeaning(data, e)
-            if (sm.isNotEmpty()) Text(sm, fontSize = 12.sp, color = ui.muted, maxLines = 1)
+            if (sm.isNotEmpty()) Text(sm, fontSize = 12.sp, color = ui.buttonMuted, maxLines = 1)
         }
     }
 }
