@@ -250,7 +250,9 @@ fun BottomSheet(ui: Ui, onDismiss: () -> Unit, content: @Composable ColumnScope.
         Column(Modifier.fillMaxWidth().padding(10.dp)
             .offset(y = rise.dp)
             .graphicsLayer { scaleX = sheetScale; scaleY = sheetScale }
-            .clip(RoundedCornerShape(30.dp)).background(ui.cardSolid)
+            // v1.37 去白框：弹窗改半透明玻璃面，不再实白卡
+            .clip(RoundedCornerShape(30.dp))
+            .background(ui.bg.copy(alpha = 0.86f)).background(ui.glassBrush())
             .clickable(interactionSource = remember { MutableInteractionSource() },
                 indication = null) { }
             .padding(22.dp), content = content)

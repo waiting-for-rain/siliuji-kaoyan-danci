@@ -47,12 +47,16 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
     val ui = Ui(palette, dark)
     // 光场背景
     Box(Modifier.fillMaxSize().background(ui.bg)) {
+        // 饱和光场：给真玻璃按钮可透射的底色（旧版 v1.32 同理）
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(
-            ui.accent.copy(alpha = if (dark) 0.20f else 0.13f), Color.Transparent),
+            ui.accent.copy(alpha = if (dark) 0.30f else 0.24f), Color.Transparent),
             center = androidx.compose.ui.geometry.Offset(200f, 100f), radius = 900f)))
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(
-            Color(palette.stops[3]).copy(alpha = if (dark) 0.16f else 0.10f), Color.Transparent),
+            Color(palette.stops[3]).copy(alpha = if (dark) 0.26f else 0.20f), Color.Transparent),
             center = androidx.compose.ui.geometry.Offset(1000f, 1600f), radius = 1000f)))
+        Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(
+            Color(palette.stops[1]).copy(alpha = if (dark) 0.18f else 0.15f), Color.Transparent),
+            center = androidx.compose.ui.geometry.Offset(950f, 250f), radius = 750f)))
 
         val inMain = holder.screen == "main"
         Column(Modifier.fillMaxSize()) {
@@ -380,9 +384,8 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
             }
         }
         Spacer(Modifier.height(16.dp))
-        // v1.36：中部容器背景改回原玻璃卡，只按键面白磨砂（用户：所有按键白磨砂、
-        // 不是只换这一处，这个背景改回去）
-        Column(Modifier.fillMaxWidth().glass(ui, 26.dp).padding(18.dp)) {
+        // v1.37 去白框：开始背词外框卡去掉，按钮直接落光场
+        Column(Modifier.fillMaxWidth()) {
             LiquidSurface(ui, Modifier.fillMaxWidth().height(58.dp), radius = 999.dp,
                 selected = true, enabled = !complete, hapticsOn = hapticsOn(data),
                 onClick = { holder.startDaily() }) {

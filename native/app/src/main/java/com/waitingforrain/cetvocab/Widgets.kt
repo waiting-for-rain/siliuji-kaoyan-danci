@@ -41,7 +41,8 @@ fun SectionTitle(ui: Ui, title: String, action: String? = null, onAction: (() ->
 @Composable
 fun GlassCard(ui: Ui, modifier: Modifier = Modifier, radius: Int = 26,
               content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().glass(ui, radius.dp).padding(18.dp), content = content)
+    // v1.37 去白框：无白面/阴影/描边，内容直接落光场，留白定层级
+    Column(modifier.fillMaxWidth().padding(vertical = 10.dp), content = content)
 }
 
 @Composable

@@ -27,7 +27,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -66,22 +70,71 @@ data class Ui(val palette: Palette, val dark: Boolean) {
     val buttonInk = Color(0xFF17171C)
     val buttonMuted = Color(0xFF5A5A63)
     val buttonEdge = Color.Black.copy(alpha = 0.08f)
-    fun buttonBrush(selected: Boolean = false): Brush = Brush.linearGradient(listOf(
-        Color.White.copy(alpha = if (selected) 0.94f else 0.84f),
-        Color.White.copy(alpha = if (selected) 0.80f else 0.64f)))
+    // v1.37：恢复原生改写前 WebView 版真玻璃（linear-gradient(160deg,
+    // glass-1 白 .72, glass-2 主题色 tint .30) + inset 镜面顶边 + 折射底边 +
+    // 斜向反光 + 内发光），白磨砂微微透明保留但降低不透明度让光场透过，
+    // 不再是 flat 白面。深色保持白磨砂可读（用户 v1.36 定）但同样分层。
+    fun buttonBrush(selected: Boolean = false): Brush {
+        val tint = Color(palette.stops[2])
+        return if (dark) Brush.linearGradient(listOf(
+            Color.White.copy(alpha = if (selected) 0.88f else 0.78f),
+            tint.copy(alpha = if (selected) 0.52f else 0.40f),
+            Color.White.copy(alpha = if (selected) 0.70f else 0.58f)))
+        else Brush.linearGradient(listOf(
+            Color.White.copy(alpha = if (selected) 0.80f else 0.66f),
+            tint.copy(alpha = if (selected) 0.34f else 0.24f),
+            Color.White.copy(alpha = if (selected) 0.58f else 0.42f)))
+    }
 }
 
-fun Modifier.buttonGlass(ui: Ui, radius: Dp = 999.dp): Modifier = this
-    .shadow(4.dp, RoundedCornerShape(radius), clip = false)
+// 真玻璃面：半透明分层 + 镜面顶边 + 斜向反光带 + 折射底边 + 内发光描边 +
+// 柔和外阴影，边界与厚度一眼可读（对照旧版 v1.32/v1.33 截图标准）。
+fun Modifier.trueGlass(ui: Ui, radius: Dp = 999.dp, selected: Boolean = false,
+                       press: Float = 0f): Modifier = this
+    .shadow((7f - 3f * press).dp, RoundedCornerShape(radius), clip = false,
+        ambientColor = ui.accent.copy(alpha = 0.35f),
+        spotColor = ui.accent.copy(alpha = 0.35f))
     .clip(RoundedCornerShape(radius))
-    .background(ui.buttonBrush())
-    .border(1.dp, ui.buttonEdge, RoundedCornerShape(radius))
+    .background(ui.buttonBrush(selected))
+    .drawWithContent {
+        val r = radius.toPx().coerceAtMost(size.minDimension / 2f)
+        // 斜向反光带（左上→右下）
+        drawRect(Brush.linearGradient(
+            0.18f to Color.Transparent,
+            0.38f to Color.White.copy(alpha = 0.34f + 0.10f * press),
+            0.52f to Color.White.copy(alpha = 0.06f),
+            0.72f to Color.Transparent,
+            start = Offset(0f, 0f), end = Offset(size.width, size.height)))
+        // 镜面顶边高光（inset 0 1px 0 glass-hi 的原生等效，带渐隐）
+        drawRect(Brush.verticalGradient(listOf(
+            Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.28f),
+            Color.Transparent),
+            startY = 0f, endY = size.height * 0.42f))
+        drawContent()
+        // 折射底边：底部主题色微光回折
+        drawRect(Brush.verticalGradient(listOf(
+            Color.Transparent, ui.accent.copy(alpha = 0.10f + 0.06f * press)),
+            startY = size.height * 0.62f, endY = size.height))
+        // 内发光描边 + 外轮廓（厚度感）
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(
+                Color.White.copy(alpha = 0.95f),
+                Color.White.copy(alpha = 0.35f),
+                ui.accent.copy(alpha = 0.28f))),
+            cornerRadius = CornerRadius(r, r), style = Stroke(1.2f))
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.45f),
+            topLeft = Offset(1.5f, 1.5f),
+            size = Size(size.width - 3f, size.height - 3f),
+            cornerRadius = CornerRadius(r, r), style = Stroke(1f))
+    }
 
+fun Modifier.buttonGlass(ui: Ui, radius: Dp = 999.dp): Modifier =
+    this.trueGlass(ui, radius)
+
+// v1.37 用户定：所有白框去掉。卡片容器不再有白面/阴影/描边，
+// 内容直接落在背景光场上，层级靠留白与字重。
 fun Modifier.glass(ui: Ui, radius: Dp = 26.dp): Modifier = this
-    .shadow(if (ui.dark) 2.dp else 6.dp, RoundedCornerShape(radius), clip = false)
-    .clip(RoundedCornerShape(radius))
-    .background(ui.glassBrush())
-    .border(1.dp, ui.glassEdge, RoundedCornerShape(radius))
 
 // 按键反馈：本体液态形变（朝手指拉伸、远端锚定、形变不出轮廓）、
 // 按下压暗+触点光、松手弹性落定；长拖出界不触发。
@@ -137,16 +190,11 @@ fun LiquidSurface(
                     0.5f - nx * 0.38f, 0.5f - ny * 0.38f)
                 alpha = if (enabled) 1f else 0.45f
             }
-            .shadow((4f - 2.2f * press).dp, RoundedCornerShape(radius), clip = false)
-            .clip(RoundedCornerShape(radius))
-            // 全按键白磨砂微微透明为底；语义色（危险/答对答错）只作薄 tint 叠加
-            .background(ui.buttonBrush(selected))
+            // 真玻璃面（镜面顶边/斜反光/折射底边/内发光）；语义色只作薄 tint
+            .trueGlass(ui, radius, selected, press)
             .then(if (bgColor != null && bgColor != Color.Transparent)
                       Modifier.background(bgColor.copy(alpha = minOf(bgColor.alpha, 0.30f)))
                   else Modifier)
-            .border(if (selected) 1.5.dp else 1.dp,
-                if (selected) ui.accent.copy(alpha = 0.55f) else ui.buttonEdge,
-                RoundedCornerShape(radius))
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 awaitPointerEventScope {
