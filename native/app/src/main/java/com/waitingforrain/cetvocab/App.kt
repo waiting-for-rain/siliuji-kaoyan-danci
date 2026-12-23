@@ -49,13 +49,13 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
     Box(Modifier.fillMaxSize().background(ui.bg)) {
         // 饱和光场：给真玻璃按钮可透射的底色（旧版 v1.32 同理）
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(
-            ui.accent.copy(alpha = if (dark) 0.30f else 0.24f), Color.Transparent),
+            ui.accent.copy(alpha = if (dark) 0.22f else 0.17f), Color.Transparent),
             center = androidx.compose.ui.geometry.Offset(200f, 100f), radius = 900f)))
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(
-            Color(palette.stops[3]).copy(alpha = if (dark) 0.26f else 0.20f), Color.Transparent),
+            Color(palette.stops[3]).copy(alpha = if (dark) 0.19f else 0.14f), Color.Transparent),
             center = androidx.compose.ui.geometry.Offset(1000f, 1600f), radius = 1000f)))
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(
-            Color(palette.stops[1]).copy(alpha = if (dark) 0.18f else 0.15f), Color.Transparent),
+            Color(palette.stops[1]).copy(alpha = if (dark) 0.13f else 0.10f), Color.Transparent),
             center = androidx.compose.ui.geometry.Offset(950f, 250f), radius = 750f)))
 
         val inMain = holder.screen == "main"
@@ -63,7 +63,16 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
             if (inMain || holder.screen in listOf("settings", "legal", "flameLevels", "bankList"))
                 TopBar(ui, data, holder, dark, onToggleDark)
             Box(Modifier.weight(1f)) {
-                when (holder.screen) {
+              AnimatedContent(targetState = holder.screen, label = "screenTransition",
+                transitionSpec = {
+                    // ColorOS 流体推拉：进入页横滑+淡入+微缩放，退出页反向让位
+                    (slideInHorizontally(Cos.pageSpring()) { it / 7 } +
+                     fadeIn(androidx.compose.animation.core.tween(Cos.DurPage, easing = Cos.EaseFluid)) +
+                     scaleIn(Cos.pageSpring(), initialScale = 0.985f)) togetherWith
+                    (slideOutHorizontally(Cos.pageSpring()) { -it / 12 } +
+                     fadeOut(androidx.compose.animation.core.tween(Cos.DurFade, easing = Cos.EaseExit)))
+                }) { screen ->
+                when (screen) {
                     "main" -> {
                         val tabOrder = listOf("today", "quiz", "bank", "me")
                         AnimatedContent(targetState = holder.tab, label = "tabTransition",
@@ -98,15 +107,25 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                     "flameLevels" -> FlameLevelsScreen(ui, data, holder)
                     "bankList" -> BankListScreen(ui, data, holder)
                 }
+              }
             }
         }
         if (inMain) Dock(ui, data, holder, Modifier.align(Alignment.BottomCenter))
         // 详情叠页
         holder.detailStack.lastOrNull()?.let { (entry, modeProg) ->
             val parts = modeProg.split("|")
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
+            var detailShown by remember(entry.word) { mutableStateOf(false) }
+            LaunchedEffect(entry.word) { detailShown = true }
+            val detailScrim by androidx.compose.animation.core.animateFloatAsState(
+                if (detailShown) 0.32f else 0f,
+                androidx.compose.animation.core.tween(Cos.DurSheet, easing = Cos.EaseFluid),
+                label = "detailScrim")
+            val detailRise by androidx.compose.animation.core.animateFloatAsState(
+                if (detailShown) 0f else 36f, Cos.sheetSpring(), label = "detailRise")
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = detailScrim))) {
                 Column(Modifier.fillMaxSize().padding(10.dp)
-                    .clip(RoundedCornerShape(30.dp)).background(ui.bg)
+                    .offset(y = detailRise.dp)
+                    .clip(RoundedCornerShape(Cos.RadiusSheet)).background(ui.bg)
                     .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                     Spacer(Modifier.height(14.dp))
                     Row { CircleBtn(ui, "‹", 48, hapticsOn(data)) {
@@ -130,13 +149,18 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                     if (kind == "learn") holder.session = null else holder.quiz = null
                     holder.screen = "main"; holder.tab = "today"; holder.bump() })
         }
-        holder.toast?.let { t ->
-            LaunchedEffect(t) { delay(2200); holder.toast = null; holder.bump() }
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 70.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(if (dark) Color.White.copy(alpha = 0.92f) else Color(0xFF1C1C22))
+        AnimatedVisibility(visible = holder.toast != null,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 70.dp),
+            enter = slideInVertically(Cos.settleSpring()) { -it } +
+                fadeIn(androidx.compose.animation.core.tween(Cos.DurToast, easing = Cos.EaseFluid)),
+            exit = slideOutVertically(
+                androidx.compose.animation.core.tween(Cos.DurFade, easing = Cos.EaseExit)) { -it / 2 } +
+                fadeOut(androidx.compose.animation.core.tween(Cos.DurFade, easing = Cos.EaseExit))) {
+            val t = holder.toast ?: ""
+            LaunchedEffect(t) { if (t.isNotEmpty()) { delay(2200); holder.toast = null; holder.bump() } }
+            Box(Modifier.buttonGlass(ui, Cos.RadiusPill)
                 .padding(horizontal = 20.dp, vertical = 11.dp)) {
-                Text(t, color = if (dark) Color.Black else Color.White, fontSize = 14.sp)
+                Text(t, color = ui.buttonInk, fontSize = 14.sp)
             }
         }
         if (holder.migrationMsg != null) {
@@ -523,7 +547,7 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
             holder.session = null; holder.quiz = null; data.save()
             holder.showToast("已切换到${bank.name}") }
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.buttonGlass(ui, 999.dp).padding(horizontal = 18.dp, vertical = 14.dp),
+        Row(Modifier.buttonGlass(ui, 999.dp).focusGlow(ui).padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text("🔍 ", color = ui.buttonMuted)
             Box(Modifier.weight(1f)) {
