@@ -45,6 +45,38 @@ import kotlin.math.abs
 
 val PrintFont = FontFamily.Serif // 单词印刷体
 
+// v1.39 按钮专项（ColorOS 17 流体，CSS 规范原生等效映射）：
+// border-radius 50% 胶囊 / backdrop blur 16px + rgba(255,255,255,0.65) 半透磨砂 /
+// box-shadow 0 4px 14px rgba(0,0,0,0.08) 单层软阴影 / 极淡径向凝光 /
+// active scale(0.96) 松开弹性回弹约 250ms + 淡波纹。原生无真 backdrop blur，
+// 以半透明分层 + 背景光场 + 斜向反光近似（参数按数值对齐，差距见交付说明）。
+enum class BtnKind { Primary, Secondary }
+object BtnSpec {
+    const val CORNER_FRACTION = 0.5f          // 圆角 = 短边一半（胶囊/正圆）
+    const val BLUR_DP = 16f                   // backdrop blur 16px 的近似量级
+    const val BASE_ALPHA_PRIMARY = 0.65f      // rgba(255,255,255,0.65)
+    const val BASE_ALPHA_SECONDARY = 0.45f    // 次要/标签/切换更薄更淡
+    const val BASE_ALPHA_PRIMARY_DARK = 0.58f
+    const val BASE_ALPHA_SECONDARY_DARK = 0.40f
+    const val SHADOW_OFFSET_DP = 4f           // 0 4px 14px
+    const val SHADOW_BLUR_DP = 14f
+    const val SHADOW_ALPHA = 0.08f            // rgba(0,0,0,0.08)，单层
+    const val SHADOW_ALPHA_DARK = 0.04f       // 深色降低阴影强度
+    const val SHADOW_LAYERS = 1
+    const val PRESS_SCALE = 0.96f             // active scale(0.96)
+    const val RELEASE_MS = 250                // 松开弹性回弹量级
+    fun baseAlpha(kind: BtnKind, dark: Boolean, selected: Boolean): Float {
+        val base = when {
+            kind == BtnKind.Primary && dark -> BASE_ALPHA_PRIMARY_DARK
+            kind == BtnKind.Primary -> BASE_ALPHA_PRIMARY
+            dark -> BASE_ALPHA_SECONDARY_DARK
+            else -> BASE_ALPHA_SECONDARY
+        }
+        return if (selected) minOf(base + 0.10f, 0.80f) else base
+    }
+    fun shadowAlpha(dark: Boolean) = if (dark) SHADOW_ALPHA_DARK else SHADOW_ALPHA
+}
+
 data class Ui(val palette: Palette, val dark: Boolean) {
     val bg = if (dark) Color(0xFF0A0A0E) else Color(palette.bgLight)
     val ink = if (dark) Color(0xFFF5F5F7) else Color(0xFF111114)
@@ -74,63 +106,72 @@ data class Ui(val palette: Palette, val dark: Boolean) {
     // glass-1 白 .72, glass-2 主题色 tint .30) + inset 镜面顶边 + 折射底边 +
     // 斜向反光 + 内发光），白磨砂微微透明保留但降低不透明度让光场透过，
     // 不再是 flat 白面。深色保持白磨砂可读（用户 v1.36 定）但同样分层。
-    fun buttonBrush(selected: Boolean = false): Brush {
+    fun buttonBrush(selected: Boolean = false, kind: BtnKind = BtnKind.Secondary): Brush {
+        // 低饱和半透白底（主 0.65 / 次 0.45 量级）+ 极淡主题色凝光渐变，不用实色纯色块
         val tint = Color(palette.stops[2])
-        return if (dark) Brush.linearGradient(listOf(
-            Color.White.copy(alpha = if (selected) 0.88f else 0.78f),
-            tint.copy(alpha = if (selected) 0.52f else 0.40f),
-            Color.White.copy(alpha = if (selected) 0.70f else 0.58f)))
-        else Brush.linearGradient(listOf(
-            Color.White.copy(alpha = if (selected) 0.80f else 0.66f),
-            tint.copy(alpha = if (selected) 0.34f else 0.24f),
-            Color.White.copy(alpha = if (selected) 0.58f else 0.42f)))
+        val base = BtnSpec.baseAlpha(kind, dark, selected)
+        val glow = if (kind == BtnKind.Primary) 0.16f else 0.08f
+        return Brush.linearGradient(listOf(
+            Color.White.copy(alpha = base),
+            tint.copy(alpha = glow + if (selected) 0.06f else 0f),
+            Color.White.copy(alpha = base * 0.82f)))
     }
 }
 
 // 真玻璃面：半透明分层 + 镜面顶边 + 斜向反光带 + 折射底边 + 内发光描边 +
 // 柔和外阴影，边界与厚度一眼可读（对照旧版 v1.32/v1.33 截图标准）。
 fun Modifier.trueGlass(ui: Ui, radius: Dp = 999.dp, selected: Boolean = false,
-                       press: Float = 0f): Modifier = this
-    .shadow((5f - 2f * press).dp, RoundedCornerShape(radius), clip = false,
-        ambientColor = ui.accent.copy(alpha = 0.16f),
-        spotColor = ui.accent.copy(alpha = 0.16f))
-    .clip(RoundedCornerShape(radius))
-    .background(ui.buttonBrush(selected))
-    .drawWithContent {
-        val r = radius.toPx().coerceAtMost(size.minDimension / 2f)
-        // 斜向反光带（左上→右下）
-        drawRect(Brush.linearGradient(
-            0.18f to Color.Transparent,
-            0.38f to Color.White.copy(alpha = 0.34f + 0.10f * press),
-            0.52f to Color.White.copy(alpha = 0.06f),
-            0.72f to Color.Transparent,
-            start = Offset(0f, 0f), end = Offset(size.width, size.height)))
-        // 镜面顶边高光（inset 0 1px 0 glass-hi 的原生等效，带渐隐）
-        drawRect(Brush.verticalGradient(listOf(
-            Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.28f),
-            Color.Transparent),
-            startY = 0f, endY = size.height * 0.42f))
-        drawContent()
-        // 折射底边：底部主题色微光回折
-        drawRect(Brush.verticalGradient(listOf(
-            Color.Transparent, ui.accent.copy(alpha = 0.10f + 0.06f * press)),
-            startY = size.height * 0.62f, endY = size.height))
-        // 内发光描边 + 外轮廓（厚度感）
-        drawRoundRect(
-            brush = Brush.verticalGradient(listOf(
-                Color.White.copy(alpha = 0.95f),
-                Color.White.copy(alpha = 0.35f),
-                ui.accent.copy(alpha = 0.28f))),
-            cornerRadius = CornerRadius(r, r), style = Stroke(1.2f))
-        drawRoundRect(
-            color = Color.White.copy(alpha = 0.45f),
-            topLeft = Offset(1.5f, 1.5f),
-            size = Size(size.width - 3f, size.height - 3f),
-            cornerRadius = CornerRadius(r, r), style = Stroke(1f))
-    }
+                       press: Float = 0f, kind: BtnKind = BtnKind.Secondary,
+                       capsule: Boolean = true): Modifier {
+    // 胶囊：圆角=短边 50%（RoundedCornerShape percent 以短边计）；大内容卡 capsule=false 用大圆角
+    val shape = if (capsule) RoundedCornerShape(percent = 50) else RoundedCornerShape(radius)
+    val shadowA = BtnSpec.shadowAlpha(ui.dark) *
+        (if (kind == BtnKind.Primary) 1f else 0.65f) * (1f - 0.35f * press)
+    return this
+        // 单层柔和漫射软阴影（0 4px 14px rgba(0,0,0,0.08) 近似：elevation 6dp 量级），
+        // 无硬黑边、无多重阴影；深色自动降强度。Compose 阴影偏移不可逐像素指定，为近似。
+        .shadow(6.dp, shape, clip = false,
+            ambientColor = Color.Black.copy(alpha = shadowA),
+            spotColor = Color.Black.copy(alpha = shadowA))
+        .clip(shape)
+        .background(ui.buttonBrush(selected, kind))
+        .drawWithContent {
+            val r = if (capsule) size.minDimension / 2f
+                    else radius.toPx().coerceAtMost(size.minDimension / 2f)
+            val hi = if (kind == BtnKind.Primary) 1f else 0.55f // 次要按钮无强高光
+            // 极淡径向凝光（左上）+ 斜向反光带，克制不刺眼
+            drawRect(Brush.radialGradient(listOf(
+                Color.White.copy(alpha = (0.20f + 0.08f * press) * hi), Color.Transparent),
+                center = Offset(size.width * 0.28f, size.height * 0.18f),
+                radius = maxOf(size.width, size.height) * 0.75f))
+            drawRect(Brush.linearGradient(
+                0.22f to Color.Transparent,
+                0.42f to Color.White.copy(alpha = (0.16f + 0.06f * press) * hi),
+                0.60f to Color.Transparent,
+                start = Offset(0f, 0f), end = Offset(size.width, size.height)))
+            // 边缘极淡凝光高光：顶部镜面边渐隐
+            drawRect(Brush.verticalGradient(listOf(
+                Color.White.copy(alpha = 0.55f * hi), Color.White.copy(alpha = 0.14f * hi),
+                Color.Transparent),
+                startY = 0f, endY = size.height * 0.40f))
+            drawContent()
+            // 底部折射微光（极淡）
+            drawRect(Brush.verticalGradient(listOf(
+                Color.Transparent, ui.accent.copy(alpha = (0.05f + 0.03f * press) * hi)),
+                startY = size.height * 0.66f, endY = size.height))
+            // 内发光描边：极淡凝光轮廓，不刺眼
+            drawRoundRect(
+                brush = Brush.verticalGradient(listOf(
+                    Color.White.copy(alpha = 0.70f * hi),
+                    Color.White.copy(alpha = 0.22f * hi),
+                    ui.accent.copy(alpha = 0.14f * hi))),
+                cornerRadius = CornerRadius(r, r), style = Stroke(1.1f))
+        }
+}
 
-fun Modifier.buttonGlass(ui: Ui, radius: Dp = 999.dp): Modifier =
-    this.trueGlass(ui, radius)
+fun Modifier.buttonGlass(ui: Ui, radius: Dp = 999.dp,
+                         kind: BtnKind = BtnKind.Secondary): Modifier =
+    this.trueGlass(ui, radius, kind = kind, capsule = radius >= 999.dp)
 
 // v1.37 用户定：所有白框去掉。卡片容器不再有白面/阴影/描边，
 // 内容直接落在背景光场上，层级靠留白与字重。
@@ -146,6 +187,8 @@ fun LiquidSurface(
     bg: Brush? = null,
     bgColor: Color? = null,
     selected: Boolean = false,
+    kind: BtnKind = BtnKind.Secondary,
+    capsule: Boolean = true,
     enabled: Boolean = true,
     hapticsOn: Boolean = true,
     onClick: () -> Unit,
@@ -182,8 +225,10 @@ fun LiquidSurface(
                 val vy = (velocity.y / 2600f).coerceIn(-0.35f, 0.35f)
                 val nx = ((dragAnim.x / sizePx.x) + vx * 0.35f).coerceIn(-0.65f, 0.65f)
                 val ny = ((dragAnim.y / sizePx.y) + vy * 0.35f).coerceIn(-0.65f, 0.65f)
-                scaleX = 1f - 0.020f * press + abs(nx) * 0.055f * press
-                scaleY = 1f - 0.028f * press + abs(ny) * 0.045f * press
+                // active scale(0.96) 轻微挤压 + 本体液态拉伸（不出轮廓、远端锚定）
+                val squeeze = 1f - (1f - BtnSpec.PRESS_SCALE) * press
+                scaleX = squeeze + abs(nx) * 0.045f * press
+                scaleY = squeeze + abs(ny) * 0.038f * press
                 translationX = nx * 7f * press
                 translationY = ny * 5f * press
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
@@ -191,7 +236,7 @@ fun LiquidSurface(
                 alpha = if (enabled) 1f else 0.45f
             }
             // 真玻璃面（镜面顶边/斜反光/折射底边/内发光）；语义色只作薄 tint
-            .trueGlass(ui, radius, selected, press)
+            .trueGlass(ui, radius, selected, press, kind, capsule)
             .then(if (bgColor != null && bgColor != Color.Transparent)
                       Modifier.background(bgColor.copy(alpha = minOf(bgColor.alpha, 0.30f)))
                   else Modifier)
@@ -234,7 +279,15 @@ fun LiquidSurface(
                        Color.White.copy(alpha = 0.10f * press), Color.Transparent),
                 center = center, radius = maxOf(sizePx.x, sizePx.y) * (0.30f + 0.55f * press)))) // 柔光水波纹扩散
             Box(Modifier.matchParentSize()
-                .background(Color.Black.copy(alpha = 0.04f * press)))
+                .background(Color.Black.copy(alpha = 0.03f * press)))
+            // 点击瞬间一圈极淡水波纹高光，自触点扩散
+            Box(Modifier.matchParentSize().drawWithContent {
+                drawContent()
+                val c = Offset(size.width / 2f + dragAnim.x, size.height / 2f + dragAnim.y)
+                drawCircle(color = Color.White.copy(alpha = 0.16f * press),
+                    radius = size.maxDimension * (0.16f + 0.42f * press),
+                    center = c, style = Stroke(1.4f))
+            })
         }
         content()
     }
