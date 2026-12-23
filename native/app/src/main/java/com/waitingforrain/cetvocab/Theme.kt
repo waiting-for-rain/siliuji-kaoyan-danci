@@ -48,15 +48,15 @@ val PrintFont = FontFamily.Serif // 单词印刷体
 data class Ui(val palette: Palette, val dark: Boolean) {
     val bg = if (dark) Color(0xFF0A0A0E) else Color(palette.bgLight)
     val ink = if (dark) Color(0xFFF5F5F7) else Color(0xFF111114)
-    val muted = if (dark) Color(0xFF9A9AA3) else Color(0xFF6E6E76)
+    val muted = if (dark) Color(0xFFB4B4BE) else Color(0xFF5F5F68) // v1.38 深色对比达标不发灰
     val accent = Color(if (dark) palette.accentDark else palette.accentLight)
-    val link = if (dark) Color(0xFF6EA8FF) else Color(0xFF2F6BFF)
+    val link = if (dark) Color(0xFF8AB4FF) else Color(0xFF3A6FE0) // 柔和低饱和
     val card = if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.72f)
     val cardSolid = if (dark) Color(0xFF1C1C22) else Color.White
     val glassEdge = if (dark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f)
-    val divider = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.07f)
-    val danger = Color(0xFFE5484D)
-    val green = Color(0xFF30C453)
+    val divider = if (dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f)
+    val danger = Color(0xFFD9534F)
+    val green = Color(0xFF3FAE5A)
     fun glassBrush(): Brush = Brush.linearGradient(listOf(
         if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.88f),
         if (dark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.55f)))
@@ -91,9 +91,9 @@ data class Ui(val palette: Palette, val dark: Boolean) {
 // 柔和外阴影，边界与厚度一眼可读（对照旧版 v1.32/v1.33 截图标准）。
 fun Modifier.trueGlass(ui: Ui, radius: Dp = 999.dp, selected: Boolean = false,
                        press: Float = 0f): Modifier = this
-    .shadow((7f - 3f * press).dp, RoundedCornerShape(radius), clip = false,
-        ambientColor = ui.accent.copy(alpha = 0.35f),
-        spotColor = ui.accent.copy(alpha = 0.35f))
+    .shadow((5f - 2f * press).dp, RoundedCornerShape(radius), clip = false,
+        ambientColor = ui.accent.copy(alpha = 0.16f),
+        spotColor = ui.accent.copy(alpha = 0.16f))
     .clip(RoundedCornerShape(radius))
     .background(ui.buttonBrush(selected))
     .drawWithContent {
@@ -232,9 +232,9 @@ fun LiquidSurface(
             Box(Modifier.matchParentSize().background(Brush.radialGradient(
                 listOf(ui.accent.copy(alpha = 0.14f * press),
                        Color.White.copy(alpha = 0.10f * press), Color.Transparent),
-                center = center, radius = maxOf(sizePx.x, sizePx.y) * 0.72f)))
+                center = center, radius = maxOf(sizePx.x, sizePx.y) * (0.30f + 0.55f * press)))) // 柔光水波纹扩散
             Box(Modifier.matchParentSize()
-                .background(Color.Black.copy(alpha = 0.055f * press)))
+                .background(Color.Black.copy(alpha = 0.04f * press)))
         }
         content()
     }
