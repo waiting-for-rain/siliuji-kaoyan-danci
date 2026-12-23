@@ -25,21 +25,21 @@ class MainActivity : ComponentActivity() {
             var ready by remember { mutableStateOf(false) }
             var darkOverride by remember { mutableStateOf<Boolean?>(null) }
             val systemDark = isSystemInDarkTheme()
+            val versionTop = holder.version // 恢复合并改了主题偏好后重读
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.IO) {
                     data.repo.loadAll()
                     loadCachedBanks(data)
                 }
-                if (data.loadNative()) {
+                data.loadNative() // 无原生数据时用默认状态，不先落盘
+                data.normalize()
+                if (data.store.exists("restore139.done")) {
                     ready = true
                 } else {
-                    Migration(this@MainActivity, data) { ok, msg ->
-                        if (!ok) { holder.migrationFailed = true; holder.migrationMsg = msg }
-                        else if (msg.isNotEmpty()) holder.migrationMsg = msg
-                        data.normalize()
-                        if (ok) data.save() // 失败不落盘，保留旧数据下次启动可重试迁移
-                        ready = true; holder.bump()
-                    }.start()
+                    // v1.39 恢复版首启：强制重读旧版 WebView 数据并只增合并，
+                    // 结果弹窗明示计数；读不到明确提示且不清空现有数据，
+                    // 并提供恢复词表尽力导入。之后可在设置内手动重复触发。
+                    startOldRestore(data, holder, firstLaunch = true) { ready = true }
                 }
             }
             val prefDark = when (data.prefs.optString("cet-theme")) {
@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            if (versionTop < 0) return@setContent
         }
     }
     override fun onPause() {
