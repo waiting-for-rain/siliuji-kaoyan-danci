@@ -51,7 +51,8 @@ fun PrimaryBtn(ui: Ui, text: String, modifier: Modifier = Modifier, enabled: Boo
                hapticsOn: Boolean = true, onClick: () -> Unit) {
     LiquidSurface(ui, modifier.height(56.dp), selected = true, kind = BtnKind.Primary, enabled = enabled,
         hapticsOn = hapticsOn, onClick = onClick) {
-        Text(text, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ui.link)
+        Text(text, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+            color = if (ui.dark) Color.White else ui.link)
     }
 }
 @Composable
