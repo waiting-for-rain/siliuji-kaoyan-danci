@@ -28,7 +28,7 @@ val LEGAL = listOf(
         "除此之外，本应用不申请通讯录、位置、相机、麦克风、相册、文件等任何其他权限。")),
     Triple("privacy", "隐私政策", listOf(
         "本应用可自愿用邮箱注册云同步账号（不注册也能完整使用）；不收集姓名、手机号等个人身份信息，不接入广告、统计分析或第三方追踪服务。",
-        "学习进度、打卡记录与各项设置保存在本机（应用本地存储）中；登录云同步后，同一份进度会同步到你自己的云端账号（Supabase，行级权限只本人可读写），卸载或换机后登录即可恢复；退出登录后不再同步，云端数据可在云端项目中删除。密码只发给云端验证，不保存在本机。另一例外：每天背完今日单词后，应用会把当天新学的单词列表（仅单词与日期）上报到短文生成中转频道（ntfy），用于生成当天的今日短文，每天只上报一次。",
+        "学习进度、打卡记录与各项设置保存在本机（应用本地存储）中，不上传云端；卸载应用会清除本地进度，请用覆盖安装升级。例外：每天背完今日单词后，应用会把当天新学的单词列表（仅单词与日期）上报到短文生成中转频道（ntfy），用于生成当天的今日短文，每天只上报一次。",
         "联网功能仅用于：从 GitHub 检查词库更新；上报当天新词并从 GitHub Pages 拉取每日短文与单词扩展数据；向有道词典请求单词发音与词典扩展内容；向 Datamuse（WordNet 词关联数据）请求单词反义词。这些请求只包含所查询的单词本身，不包含个人身份信息。网络服务提供方可能按其自身政策记录常规访问日志。")),
     Triple("agreement", "用户协议", listOf(
         "本应用供个人学习使用。词库、释义、例句与发音来自下述开源来源与在线词典服务，仅供学习参考，可能存在错漏，不保证与考试内容完全一致，也不保证考试结果。",
@@ -102,27 +102,6 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-        SectionTitle(ui, "账号与云同步", hapticsOn = hapticsOn(data))
-        GlassCard(ui) {
-            val session = loadCloudSession(data)
-            LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp,
-                hapticsOn = hapticsOn(data), onClick = {
-                    holder.screen = "cloud"; holder.bump() }) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (session != null) "云同步 · ${session.email}" else "邮箱登录云同步",
-                            fontSize = 16.sp, color = ui.buttonInk)
-                        Text(when {
-                            session != null -> "已登录 · 进度自动存云端，点此管理"
-                            cloudConfigured() -> "登录后进度存云端，重装可恢复"
-                            else -> "功能已内置，待注入云端地址后启用"
-                        }, fontSize = 13.sp, color = ui.buttonMuted)
-                    }
-                    Text("›", fontSize = 20.sp, color = ui.buttonMuted)
-                }
             }
         }
         SectionTitle(ui, "数据恢复", hapticsOn = hapticsOn(data))
