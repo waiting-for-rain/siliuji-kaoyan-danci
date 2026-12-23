@@ -84,7 +84,7 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(bottom = 12.dp)) {
                 row.forEach { p ->
-                    LiquidSurface(ui, Modifier.weight(1f), radius = 22.dp,
+                    LiquidSurface(ui, Modifier.weight(1f), radius = 32.dp, capsule = false,
                         hapticsOn = hapticsOn(data), onClick = {
                             data.prefs.put("cet-palette", p.id); data.save(); holder.bump() }) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -104,11 +104,48 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        SectionTitle(ui, "数据恢复", hapticsOn = hapticsOn(data))
+        GlassCard(ui) {
+            val entries = loadRecoveryEntries(data.ctx)
+            Text("旧版数据若还在本机，可重新读取并只增合并；若旧版已卸载，数据通常已随卸载清除，" +
+                "可改用恢复词表（同步种子词表 + 已发布今日短文新词）尽力恢复已学词。" +
+                "两种方式都不会清空或覆盖现有进度，可重复触发、不会重复计数；" +
+                "打卡天数、火苗与生疏记录不会编造。",
+                fontSize = 13.sp, lineHeight = 19.sp, color = ui.muted)
+            Spacer(Modifier.height(14.dp)); DividerLine(ui); Spacer(Modifier.height(6.dp))
+            LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp,
+                hapticsOn = hapticsOn(data), onClick = {
+                    holder.recoveryConfirm = "old"; holder.bump() }) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("恢复旧版数据", fontSize = 16.sp, color = ui.buttonInk)
+                        Text("重读旧版 WebView 数据并合并", fontSize = 13.sp, color = ui.buttonMuted)
+                    }
+                    Text("›", fontSize = 20.sp, color = ui.buttonMuted)
+                }
+            }
+            Spacer(Modifier.height(6.dp)); DividerLine(ui); Spacer(Modifier.height(6.dp))
+            LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp,
+                hapticsOn = hapticsOn(data), onClick = {
+                    holder.recoveryConfirm = "import"; holder.bump() }) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("导入恢复词表", fontSize = 16.sp, color = ui.buttonInk)
+                        Text(if (entries == null) "本包未包含恢复词表"
+                            else "种子 + 短文新词合并去重 ${recoverySummary(entries).third} 词 · 只增导入",
+                            fontSize = 13.sp, color = ui.buttonMuted)
+                    }
+                    Text("›", fontSize = 20.sp, color = ui.buttonMuted)
+                }
+            }
+        }
         SectionTitle(ui, "关于与协议", hapticsOn = hapticsOn(data))
         GlassCard(ui) {
             LEGAL.forEachIndexed { i, page ->
                 if (i > 0) { Spacer(Modifier.height(6.dp)); DividerLine(ui); Spacer(Modifier.height(6.dp)) }
-                LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 14.dp,
+                LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp,
                     hapticsOn = hapticsOn(data), onClick = {
                         holder.legalId = page.first; holder.screen = "legal"; holder.bump() }) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp),
