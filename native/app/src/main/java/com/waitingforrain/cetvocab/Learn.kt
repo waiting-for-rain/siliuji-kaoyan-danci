@@ -328,7 +328,7 @@ fun QuizRun(ui: Ui, data: AppData, holder: Holder) {
                 opt == qq.answer -> ui.green.copy(alpha = 0.22f)
                 opt == picked -> ui.danger.copy(alpha = 0.22f)
                 else -> null }
-            LiquidSurface(ui, Modifier.fillMaxWidth().padding(vertical = 5.dp), radius = 20.dp,
+            LiquidSurface(ui, Modifier.fillMaxWidth().padding(vertical = 5.dp), radius = 999.dp,
                 bgColor = bg, enabled = picked == null, hapticsOn = hapticsOn(data),
                 onClick = { qq.picked = opt; holder.bump() }) {
                 Text(opt, fontFamily = if (qq.type == "cn2en") PrintFont else null,
@@ -382,7 +382,7 @@ fun QuizResult(ui: Ui, data: AppData, holder: Holder) {
             GlassCard(ui) {
                 wrong.forEachIndexed { i, qq ->
                     if (i > 0) { Spacer(Modifier.height(4.dp)); DividerLine(ui); Spacer(Modifier.height(4.dp)) }
-                    LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 14.dp,
+                    LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp,
                         hapticsOn = hapticsOn(data), onClick = {
                             holder.detailStack.add(qq.word to "full|${data.currentBank().progKey}")
                             holder.bump() }) {
