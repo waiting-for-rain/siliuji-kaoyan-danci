@@ -40,7 +40,7 @@ fun AudioBtns(ui: Ui, data: AppData, word: String) {
 @Composable
 fun WordChip(ui: Ui, data: AppData, word: String, onOpen: (String) -> Unit) {
     val e = remember(word) { resolveEntry(data, word) }
-    LiquidSurface(ui, radius = 16.dp, hapticsOn = hapticsOn(data), onClick = { onOpen(word) }) {
+    LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data), onClick = { onOpen(word) }) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(word, fontFamily = PrintFont, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ui.buttonInk)
             val sm = shortMeaning(data, e)
