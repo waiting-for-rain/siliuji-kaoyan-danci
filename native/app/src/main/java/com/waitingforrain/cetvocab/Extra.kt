@@ -9,6 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +27,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -128,7 +132,9 @@ fun ArticleSection(ui: Ui, data: AppData, holder: Holder) {
         if (art == null) {
             val rec = data.dayRec()
             when {
-                holder.articleGenerating -> Text("短文生成中，稍等片刻会自动出现。", color = ui.muted)
+                holder.articleGenerating -> Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SoftRing(ui); Text("短文生成中，稍等片刻会自动出现。", color = ui.muted) }
                 !data.studyComplete() -> {
                     Text("背完今日单词后，这里会生成用今天新词串成的短文。已新学 ${rec.optInt("newDone")} 个。",
                         color = ui.muted)
@@ -238,24 +244,37 @@ fun BottomSheet(ui: Ui, onDismiss: () -> Unit, content: @Composable ColumnScope.
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val scrim by animateFloatAsState(if (shown) 0.42f else 0f,
-        tween(260, easing = FastOutSlowInEasing), label = "sheetScrim")
+        tween(Cos.DurSheet, easing = Cos.EaseFluid), label = "sheetScrim")
     val rise by animateFloatAsState(if (shown) 0f else 56f,
-        spring(dampingRatio = 0.82f, stiffness = 330f), label = "sheetRise")
+        Cos.sheetSpring(), label = "sheetRise")
     val sheetScale by animateFloatAsState(if (shown) 1f else 0.985f,
         spring(dampingRatio = 0.86f, stiffness = 360f), label = "sheetScale")
+    var dragY by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim))
         .clickable(interactionSource = remember { MutableInteractionSource() },
             indication = null) { onDismiss() },
         contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.fillMaxWidth().padding(10.dp)
-            .offset(y = rise.dp)
+            .offset(y = (rise + dragY).dp)
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragEnd = { if (dragY > 90f) onDismiss(); dragY = 0f },
+                    onDragCancel = { dragY = 0f }
+                ) { _, amount -> dragY = (dragY + amount).coerceAtLeast(0f) }
+            }
             .graphicsLayer { scaleX = sheetScale; scaleY = sheetScale }
             // v1.37 去白框：弹窗改半透明玻璃面，不再实白卡
-            .clip(RoundedCornerShape(30.dp))
+            .clip(RoundedCornerShape(Cos.RadiusSheet))
             .background(ui.bg.copy(alpha = 0.86f)).background(ui.glassBrush())
             .clickable(interactionSource = remember { MutableInteractionSource() },
                 indication = null) { }
-            .padding(22.dp), content = content)
+            .padding(horizontal = 22.dp, vertical = 14.dp)) {
+            Box(Modifier.align(Alignment.CenterHorizontally).size(width = 40.dp, height = 4.dp)
+                .clip(RoundedCornerShape(Cos.RadiusPill))
+                .background(ui.muted.copy(alpha = 0.35f)))
+            Spacer(Modifier.height(12.dp))
+            content()
+        }
     }
 }
 @Composable
@@ -274,40 +293,78 @@ fun ConfirmSheet(ui: Ui, data: AppData, title: String, body: String, confirm: St
 }
 
 // ---------- 火苗 ----------
+// v1.38 火苗：保留 20 级分级体系，分段旺盛动画叠加其上。
+// 断卡微弱偏暗；1-3 天小火苗纤细柔和；4-7 天舒展变大；
+// 7 天以上饱满通透带淡光晕、轻微自然起伏。通透温润渐变橙黄、
+// 半透光、边缘柔和虚化、弥散柔光，不做锐利卡通火焰。
+fun flameVigor(streak: Int): Float = when {
+    streak <= 0 -> 0.16f
+    streak <= 3 -> 0.34f + streak * 0.055f
+    streak <= 7 -> 0.56f + (streak - 3) * 0.05f
+    else -> (0.80f + (streak - 7) * 0.008f).coerceAtMost(1f)
+}
 @Composable
-fun FlameGraphic(level: Int, sizeDp: Int = 120) {
-    val t = if (level <= 0) 0f else (level - 1) / 19f
-    val scale = 0.42f + t * 1.18f
-    val infinite = rememberInfiniteTransition(label = "flame")
-    val flick by infinite.animateFloat(0.94f, 1.06f,
-        infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "flick")
-    Canvas(Modifier.size(sizeDp.dp)) {
+fun FlameGraphic(level: Int, sizeDp: Int = 120, streak: Int = level, dark: Boolean = false) {
+    // 打卡成功形变：280-350ms 柔和缓动顺滑过渡到下一阶段
+    val vigor by animateFloatAsState(flameVigor(streak),
+        tween(320, easing = Cos.EaseFluid), label = "flameVigor")
+    val levelT = if (level <= 0) 0f else (level - 1) / 19f
+    val infinite = rememberInfiniteTransition(label = "flameBreath")
+    // 持续微弱舒缓呼吸：慢节奏、小幅度，不刺眼不剧烈抖动
+    val breath by infinite.animateFloat(0.985f, 1.015f,
+        infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "breath")
+    val swayAnim by infinite.animateFloat(-1f, 1f,
+        infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "sway")
+    Canvas(Modifier.size(sizeDp.dp)
+        .semantics {
+            contentDescription = "连续打卡 $streak 天火苗" }) {
         val cx = size.width / 2; val base = size.height * 0.88f
-        val h = size.height * 0.72f * scale * flick; val w = size.width * 0.34f * scale
+        val scale = (0.38f + vigor * 0.85f + levelT * 0.25f) * breath
+        val h = size.height * 0.66f * scale
+        val w = size.width * (0.20f + vigor * 0.16f) * breath
+        val dim = if (streak <= 0) 0.45f else 1f
+        val glowA = (0.10f + vigor * 0.30f) * dim * if (dark) 0.62f else 1f
+        // 弥散柔光晕（深色适度降低亮度）
         drawCircle(Brush.radialGradient(listOf(
-            Color(0xFFFF8A3D).copy(alpha = 0.35f + t * 0.3f), Color.Transparent)),
-            radius = size.width * 0.48f, center = Offset(cx, base - h * 0.4f))
-        fun flame(hh: Float, ww: Float, color: Color, sway: Float) {
-            val p = Path().apply {
+            Color(0xFFFF9A4D).copy(alpha = glowA), Color.Transparent)),
+            radius = size.width * (0.34f + vigor * 0.20f),
+            center = Offset(cx, base - h * 0.42f))
+        fun flame(hh: Float, ww: Float, brush: Brush, sway: Float) {
+            val path = Path().apply {
                 moveTo(cx - ww, base)
-                cubicTo(cx - ww, base - hh * 0.45f, cx - ww * 0.25f + sway, base - hh * 0.7f, cx + sway, base - hh)
-                cubicTo(cx + ww * 0.25f + sway, base - hh * 0.7f, cx + ww, base - hh * 0.45f, cx + ww, base)
-                cubicTo(cx + ww * 0.5f, base + hh * 0.06f, cx - ww * 0.5f, base + hh * 0.06f, cx - ww, base)
+                cubicTo(cx - ww, base - hh * 0.45f, cx - ww * 0.25f + sway, base - hh * 0.72f, cx + sway, base - hh)
+                cubicTo(cx + ww * 0.25f + sway, base - hh * 0.72f, cx + ww, base - hh * 0.45f, cx + ww, base)
+                cubicTo(cx + ww * 0.5f, base + hh * 0.05f, cx - ww * 0.5f, base + hh * 0.05f, cx - ww, base)
                 close() }
-            drawPath(p, color)
+            drawPath(path, brush)
         }
-        val sway = sin(flick * 6f) * 4f
-        flame(h, w, Color(0xFFFF6B2C), sway)
-        flame(h * 0.72f, w * 0.68f, Color(0xFFFFB020), sway * 0.7f)
-        flame(h * 0.45f, w * 0.42f, when {
-            level >= 15 -> Color.White; level >= 10 -> Color(0xFFFFF3C4); else -> Color(0xFFFFD27A) }, sway * 0.4f)
-        val sparks = minOf(3 + level, 16)
-        for (i in 0 until sparks) {
-            val ang = i * 2.39996f
-            val r = size.width * (0.18f + (i % 5) * 0.05f)
-            drawCircle(Color(0xFFFFC46B).copy(alpha = 0.8f), radius = 2.5f,
-                center = Offset(cx + kotlin.math.cos(ang) * r,
-                    base - h * (0.5f + (i % 4) * 0.14f) * flick))
+        val sway = swayAnim * (2f + vigor * 3f)
+        // 边缘柔和虚化：外层放大低透明叠绘
+        flame(h * 1.06f, w * 1.14f, Brush.verticalGradient(listOf(
+            Color(0xFFFF7A3D).copy(alpha = 0.16f * dim),
+            Color(0xFFFF9A4D).copy(alpha = 0.10f * dim))), sway)
+        flame(h, w, Brush.verticalGradient(listOf(
+            Color(0xFFFFB35C).copy(alpha = 0.72f * dim),
+            Color(0xFFFF7A3D).copy(alpha = 0.82f * dim))), sway)
+        flame(h * 0.70f, w * 0.66f, Brush.verticalGradient(listOf(
+            Color(0xFFFFD98A).copy(alpha = 0.80f * dim),
+            Color(0xFFFFA63D).copy(alpha = 0.85f * dim))), sway * 0.7f)
+        flame(h * 0.42f, w * 0.40f, Brush.verticalGradient(listOf(
+            (if (level >= 15) Color.White else Color(0xFFFFE9B8)).copy(alpha = 0.88f * dim),
+            Color(0xFFFFC46B).copy(alpha = 0.80f * dim))), sway * 0.4f)
+        // 柔光火星：少而淡，随呼吸缓升
+        if (streak > 0) {
+            val sparks = minOf(2 + level / 2, 10)
+            for (i in 0 until sparks) {
+                val ang = i * 2.39996f
+                val r = size.width * (0.14f + (i % 4) * 0.045f)
+                drawCircle(Color(0xFFFFC46B).copy(alpha = 0.35f * vigor),
+                    radius = 2f + vigor * 1.5f,
+                    center = Offset(cx + kotlin.math.cos(ang) * r,
+                        base - h * (0.55f + (i % 3) * 0.16f) * breath))
+            }
         }
     }
 }
@@ -320,7 +377,14 @@ fun FlamePopup(ui: Ui, data: AppData, holder: Holder) {
     val streak = data.streak(); val lv = flameLevel(streak)
     BottomSheet(ui, { holder.flamePopup = false; holder.bump() }) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            FlameGraphic(lv, 150)
+            var flameZoom by remember { mutableStateOf(false) }
+            val flameScale by animateFloatAsState(if (flameZoom) 1.12f else 1f,
+                tween(300, easing = Cos.EaseFluid), label = "flameZoom")
+            Box(Modifier.graphicsLayer { scaleX = flameScale; scaleY = flameScale }
+                .clickable(interactionSource = remember { MutableInteractionSource() },
+                    indication = null) { flameZoom = !flameZoom }) {
+                FlameGraphic(lv, 150, streak, ui.dark)
+            }
             Text("已经连续 $streak 天", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ui.ink)
             Spacer(Modifier.height(18.dp))
             PrimaryBtn(ui, "继续前行", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
@@ -374,13 +438,14 @@ fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CircleBtn(ui, "‹", 48, hapticsOn(data)) {
                 holder.screen = "main"; holder.tab = holder.searchFrom; holder.bump() }
-            Row(Modifier.weight(1f).buttonGlass(ui, 999.dp).padding(horizontal = 18.dp, vertical = 14.dp),
+            Row(Modifier.weight(1f).buttonGlass(ui, 999.dp).focusGlow(ui).padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("🔍 ", color = ui.buttonMuted)
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) Text("查单词：输入英文或中文…", color = ui.buttonMuted)
                     BasicTextField(query, { query = it }, singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(color = ui.buttonInk, fontSize = 16.sp),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(ui.accent),
                         modifier = Modifier.fillMaxWidth())
                 }
                 if (query.isNotEmpty()) Text("✕", color = ui.buttonMuted,
