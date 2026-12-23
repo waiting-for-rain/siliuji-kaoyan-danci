@@ -279,14 +279,14 @@ fun BottomSheet(ui: Ui, onDismiss: () -> Unit, content: @Composable ColumnScope.
 }
 @Composable
 fun ConfirmSheet(ui: Ui, data: AppData, title: String, body: String, confirm: String,
-                 onCancel: () -> Unit, onConfirm: () -> Unit) {
+                 onCancel: () -> Unit, onConfirm: () -> Unit, cancelLabel: String = "取消") {
     BottomSheet(ui, onCancel) {
         Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = ui.ink,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Text(body, fontSize = 15.sp, color = ui.muted, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GhostBtn(ui, "取消", Modifier.weight(1f), hapticsOn = hapticsOn(data)) { onCancel() }
+            GhostBtn(ui, cancelLabel, Modifier.weight(1f), hapticsOn = hapticsOn(data)) { onCancel() }
             PrimaryBtn(ui, confirm, Modifier.weight(1f), hapticsOn = hapticsOn(data)) { onConfirm() }
         }
     }
@@ -464,7 +464,7 @@ fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
                 results.forEach { row ->
                     val e = WordEntry(row[0], row[1], "", row[2])
                     LiquidSurface(ui, Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        radius = 20.dp, hapticsOn = hapticsOn(data), onClick = {
+                        radius = 999.dp, hapticsOn = hapticsOn(data), onClick = {
                             focusManager.clearFocus()
                             holder.detailStack.add(resolveEntry(data, row[0]) to
                                 "full|${data.currentBank().progKey}"); holder.bump() }) {
