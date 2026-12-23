@@ -7,13 +7,16 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONObject
 
-// 首次启动迁移：隐藏 WebView 以现版同源 https://localhost/ 打开空白页，
-// 读 localStorage 全部键 + IndexedDB articles，计数对账后写入原生存储。
-// 失败保留旧数据不覆盖、提示可重试；旧 WebView 数据不删除（回退保险）。
-class Migration(private val ctx: Context, private val data: AppData,
-                private val onDone: (Boolean, String) -> Unit) {
+// 旧版数据读取（v1.39 恢复版）：隐藏 WebView 以旧版同源打开空白页，
+// 读 localStorage 全部键（主状态 cetwords-v1 及 cet-palette/cet-theme/cet-haptics/
+// cet-skip-splash/cet-article-cache/cet-article-reported-<日期> 等）+ IndexedDB cetvocab-db 短文。
+// 只读不写、旧数据不删除；合并与落盘在 Restore.kt。读不到时区分「不存在」与「失败」，
+// 调用方据此提示且绝不清空现有原生数据（旧版已卸载时数据通常已随卸载清除）。
+class OldDataReader(private val ctx: Context, private val onDone: (OldDataResult) -> Unit) {
     private var webView: WebView? = null
     private var finished = false
+    private var originIdx = 0
+    private val origins = listOf("https://localhost/", "http://localhost/")
 
     inner class Bridge {
         @JavascriptInterface
@@ -23,7 +26,10 @@ class Migration(private val ctx: Context, private val data: AppData,
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    fun start() {
+    fun start() = loadOrigin()
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun loadOrigin() {
         try {
             val wv = WebView(ctx); webView = wv
             wv.settings.javaScriptEnabled = true
@@ -35,13 +41,15 @@ class Migration(private val ctx: Context, private val data: AppData,
                     view?.evaluateJavascript(JS, null)
                 }
             }
-            wv.loadDataWithBaseURL("https://localhost/", "<html><body></body></html>",
+            wv.loadDataWithBaseURL(origins[originIdx], "<html><body></body></html>",
                 "text/html", "UTF-8", null)
+            val idx = originIdx
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                if (!finished) finish(false, "读取旧数据超时，可稍后重试；旧数据未动。")
-            }, 15000)
+                if (!finished && idx == originIdx)
+                    finish(OldDataResult.Failed("读取旧数据超时。"))
+            }, 8000)
         } catch (e: Exception) {
-            finish(false, "迁移启动失败，可重试；旧数据未动。")
+            finish(OldDataResult.Failed("旧数据读取启动失败。"))
         }
     }
 
@@ -51,45 +59,30 @@ class Migration(private val ctx: Context, private val data: AppData,
             val root = JSONObject(json)
             val ls = root.optJSONObject("ls") ?: JSONObject()
             val stateText = ls.optString("cetwords-v1")
-            if (stateText.isEmpty()) { finish(true, ""); return } // 全新安装
+            if (stateText.isEmpty()) {
+                // 当前源无旧进度：再试下一个源（旧版 scheme 差异兜底），都没有才判定不存在
+                if (originIdx < origins.lastIndex) {
+                    originIdx++
+                    try { webView?.destroy() } catch (e: Exception) { }
+                    loadOrigin(); return
+                }
+                finish(OldDataResult.NotFound(
+                    "旧版存储中没有学习进度记录，可能已随卸载或清除数据被删除。"))
+                return
+            }
             val old = JSONObject(stateText)
-            // 计数对账
-            var learned = 0; var unf = 0
-            val prog = old.optJSONObject("progress")
-            if (prog != null) for (pk in prog.keys()) {
-                val rows = prog.optJSONObject(pk) ?: continue
-                for (w in rows.keys()) { val r = rows.optJSONObject(w) ?: continue
-                    if (r.optBoolean("seen")) learned++
-                    if (r.optBoolean("unfamiliar")) unf++ }
-            }
-            data.state = old
-            for (k in ls.keys()) if (k != "cetwords-v1") data.prefs.put(k, ls.optString(k))
-            val arts = root.optJSONObject("articles")
-            if (arts != null) for (d in arts.keys()) data.articles.put(d, arts.optJSONObject(d))
-            data.normalize()
-            // 对账复核：迁移后计数须一致
-            var learned2 = 0; var unf2 = 0
-            val prog2 = data.state.optJSONObject("progress")
-            if (prog2 != null) for (pk in prog2.keys()) {
-                val rows = prog2.optJSONObject(pk) ?: continue
-                for (w in rows.keys()) { val r = rows.optJSONObject(w) ?: continue
-                    if (r.optBoolean("seen")) learned2++
-                    if (r.optBoolean("unfamiliar")) unf2++ }
-            }
-            if (learned != learned2 || unf != unf2) {
-                finish(false, "迁移对账不一致，已保留旧数据，可重试。"); return
-            }
-            data.save(); data.saveArticles()
-            data.store.write("migrated.flag", "1")
-            finish(true, "已迁移旧进度：已学 $learned 词 · 生疏 $unf 词")
+            val prefs = JSONObject()
+            for (k in ls.keys()) if (k != "cetwords-v1") prefs.put(k, ls.optString(k))
+            val articles = root.optJSONObject("articles") ?: JSONObject()
+            finish(OldDataResult.Found(old, prefs, articles))
         } catch (e: Exception) {
-            finish(false, "迁移失败，已保留旧数据，可重试。")
+            finish(OldDataResult.Failed("旧数据解析失败。"))
         }
     }
-    private fun finish(ok: Boolean, msg: String) {
+    private fun finish(result: OldDataResult) {
         if (finished) return; finished = true
         try { webView?.destroy() } catch (e: Exception) { }
-        onDone(ok, msg)
+        onDone(result)
     }
     companion object {
         const val JS = """
