@@ -147,7 +147,7 @@ fun FlameLevelsScreen(ui: Ui, data: AppData, holder: Holder) {
         PageHead(ui, data, "火苗等级") { holder.screen = "main"; holder.tab = "me"; holder.bump() }
         GlassCard(ui) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                FlameGraphic(lv, 140)
+                FlameGraphic(lv, 140, streak, ui.dark)
                 Text(if (lv == 0) "尚未点燃" else "Lv.$lv ${FLAME_LEVELS[lv - 1].second}",
                     fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ui.ink)
                 Text(when {
