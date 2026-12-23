@@ -56,8 +56,8 @@ object BtnSpec {
     const val BLUR_DP = 16f                   // backdrop blur 16px 的近似量级
     const val BASE_ALPHA_PRIMARY = 0.65f      // rgba(255,255,255,0.65)
     const val BASE_ALPHA_SECONDARY = 0.45f    // 次要/标签/切换更薄更淡
-    const val BASE_ALPHA_PRIMARY_DARK = 0.58f
-    const val BASE_ALPHA_SECONDARY_DARK = 0.40f
+    const val BASE_ALPHA_PRIMARY_DARK = 0.18f // 深色半透深玻璃（白光层量级）
+    const val BASE_ALPHA_SECONDARY_DARK = 0.11f
     const val SHADOW_OFFSET_DP = 4f           // 0 4px 14px
     const val SHADOW_BLUR_DP = 14f
     const val SHADOW_ALPHA = 0.08f            // rgba(0,0,0,0.08)，单层
@@ -97,24 +97,35 @@ data class Ui(val palette: Palette, val dark: Boolean) {
         return if (palette.id == "wujie") Brush.linearGradient(listOf(Color(0xFF3B82F6), Color(0xFF2F6BFF)))
         else Brush.linearGradient(stops)
     }
-    // v1.36 用户定：所有按键背景统一白色磨砂微微透明（深色下亦然），
-    // 按键内文字改深色保证可读；页面/卡片背景保持原样不变。
-    val buttonInk = Color(0xFF17171C)
-    val buttonMuted = Color(0xFF5A5A63)
-    val buttonEdge = Color.Black.copy(alpha = 0.08f)
+    // v1.41 用户真机判定深色白磨砂大块廉价：深色改半透深玻璃+白字高对比，
+    // 浅色保留白色磨砂微微透明+深字。两套材质同一语言、明暗互换。
+    val buttonInk = if (dark) Color(0xFFF7F7FA) else Color(0xFF17171C)
+    val buttonMuted = if (dark) Color(0xFFC9C9D4) else Color(0xFF5A5A63)
+    val buttonEdge = if (dark) Color.White.copy(alpha = 0.20f)
+                     else Color.Black.copy(alpha = 0.08f)
     // v1.37：恢复原生改写前 WebView 版真玻璃（linear-gradient(160deg,
     // glass-1 白 .72, glass-2 主题色 tint .30) + inset 镜面顶边 + 折射底边 +
     // 斜向反光 + 内发光），白磨砂微微透明保留但降低不透明度让光场透过，
     // 不再是 flat 白面。深色保持白磨砂可读（用户 v1.36 定）但同样分层。
     fun buttonBrush(selected: Boolean = false, kind: BtnKind = BtnKind.Secondary): Brush {
-        // 低饱和半透白底（主 0.65 / 次 0.45 量级）+ 极淡主题色凝光渐变，不用实色纯色块
         val tint = Color(palette.stops[2])
         val base = BtnSpec.baseAlpha(kind, dark, selected)
-        val glow = if (kind == BtnKind.Primary) 0.16f else 0.08f
-        return Brush.linearGradient(listOf(
-            Color.White.copy(alpha = base),
-            tint.copy(alpha = glow + if (selected) 0.06f else 0f),
-            Color.White.copy(alpha = base * 0.82f)))
+        return if (dark) {
+            // 半透深玻璃：深蓝灰基底透出光场 + 主题色凝光 + 顶部内高光层，
+            // 主按钮凝光更通透、次按钮薄透；绝不灰色不透明大块
+            val glow = if (kind == BtnKind.Primary) 0.16f else 0.08f
+            Brush.linearGradient(listOf(
+                Color(0xFF3A4054).copy(alpha = 0.62f + base),
+                tint.copy(alpha = glow + if (selected) 0.10f else 0f),
+                Color(0xFF14161F).copy(alpha = 0.72f)))
+        } else {
+            // 浅色：低饱和半透白底（主 0.65 / 次 0.45）+ 极淡主题色凝光
+            val glow = if (kind == BtnKind.Primary) 0.16f else 0.08f
+            Brush.linearGradient(listOf(
+                Color.White.copy(alpha = base),
+                tint.copy(alpha = glow + if (selected) 0.06f else 0f),
+                Color.White.copy(alpha = base * 0.82f)))
+        }
     }
 }
 
@@ -138,7 +149,8 @@ fun Modifier.trueGlass(ui: Ui, radius: Dp = 999.dp, selected: Boolean = false,
         .drawWithContent {
             val r = if (capsule) size.minDimension / 2f
                     else radius.toPx().coerceAtMost(size.minDimension / 2f)
-            val hi = if (kind == BtnKind.Primary) 1f else 0.55f // 次要按钮无强高光
+            val hi = (if (kind == BtnKind.Primary) 1f else 0.55f) *
+                (if (ui.dark) 0.55f else 1f) // 次要无强高光；深色凝光克制不发灰
             // 极淡径向凝光（左上）+ 斜向反光带，克制不刺眼
             drawRect(Brush.radialGradient(listOf(
                 Color.White.copy(alpha = (0.20f + 0.08f * press) * hi), Color.Transparent),
