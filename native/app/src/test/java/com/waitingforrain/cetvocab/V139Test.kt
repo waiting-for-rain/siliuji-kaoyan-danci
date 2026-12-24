@@ -233,7 +233,7 @@ class V139Test {
 
     @Test fun primaryAndSecondaryButtonsClick() {
         var clicks = 0
-        val ui = Ui(PALETTES[5], false)
+        val ui = Ui(PALETTES[6], false)
         rule.setContent {
             androidx.compose.foundation.layout.Column {
                 PrimaryBtn(ui, "去刷题", androidx.compose.ui.Modifier.fillMaxWidth()) { clicks++ }

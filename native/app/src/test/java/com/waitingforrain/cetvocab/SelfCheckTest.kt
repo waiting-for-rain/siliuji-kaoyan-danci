@@ -91,7 +91,7 @@ class SelfCheckTest {
         assertState("进背词", holder.screen == "learn" && holder.session?.current != null)
         val s = holder.session!!
         // 提示卡点击（点提示文案）
-        clickText("先想一想，认识还是不认识 · 没想起来点卡片看提示")
+        clickText("先想一想 · 点卡片看提示 · 右滑认识 / 左滑不认识")
         assertState("提示一级", s.hintLevel == 1 && s.hintUsed)
         // 发音钮不误触提示
         clickText("🔊 美式")
@@ -170,13 +170,13 @@ class SelfCheckTest {
         clickText("词库")
         assertState("词库页", holder.tab == "bank")
         // 内层「背这个词库」只切换、不进列表（嵌套按钮子优先）
-        clickText("背这个词库", 0)
+        clickText("背这本词书", 0)
         assertState("切换词库不进列表", holder.screen == "main" &&
             data.currentBank().id == "cet6-core")
-        clickText("背这个词库", 0)
+        clickText("背这本词书", 0)
         assertState("切回四级精选", data.currentBank().id == "cet4-core")
         // 点卡片进列表
-        clickText("四级精选词库")
+        clickText("四级核心")
         assertState("进词表", holder.screen == "bankList")
         clickText("未学")
         assertState("筛选未学", holder.bankFilter == "未学")

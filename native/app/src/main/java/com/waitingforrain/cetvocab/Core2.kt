@@ -176,7 +176,8 @@ fun similarWords(data: AppData, word: String): List<WordEntry> {
 
 // ---- 发音：单路 + 代次令牌，美→英，TTS 兜底 ----
 object Audio {
-    var enabled = true // 自检时关闭，避免测试环境联网发音干扰布局时序
+    var enabled = true
+    var rate = 1f // 设置发音语速 // 自检时关闭，避免测试环境联网发音干扰布局时序
     private var player: MediaPlayer? = null
     private var tts: TextToSpeech? = null
     private var gen = 0
@@ -211,7 +212,9 @@ object Audio {
         try {
             mp.setDataSource("https://dict.youdao.com/dictvoice?audio=" +
                 URLEncoder.encode(word, "UTF-8") + "&type=" + type)
-            mp.setOnPreparedListener { if (g == gen) it.start() else finish(false) }
+            mp.setOnPreparedListener { if (g == gen) {
+                try { it.playbackParams = it.playbackParams.setSpeed(rate) } catch (e: Exception) { }
+                it.start() } else finish(false) }
             mp.setOnCompletionListener { finish(true) }
             mp.setOnErrorListener { _, _, _ -> speak(ctx, word, type); finish(true); true }
             mp.prepareAsync()
@@ -219,10 +222,16 @@ object Audio {
                 if (!finished && g == gen) finish(false) }, 12000)
         } catch (e: Exception) { speak(ctx, word, type); finish(true) }
     }
+    fun speakText(ctx: Context, text: String, type: Int = 2) { // 例句朗读（TTS）
+        if (!enabled || text.isBlank()) return
+        gen++; try { player?.stop(); player?.release() } catch (e: Exception) { }
+        speak(ctx, text, type)
+    }
     private fun speak(ctx: Context, word: String, type: Int) {
         init(ctx)
         try {
             tts?.language = if (type == 1) java.util.Locale.UK else java.util.Locale.US
+            tts?.setSpeechRate(rate)
             tts?.speak(word, TextToSpeech.QUEUE_FLUSH, null, "w")
         } catch (e: Exception) { }
     }
@@ -255,6 +264,10 @@ fun fetchExtras(data: AppData, word: String): JSONObject? {
         out.put("phrases", phrs)
         val mn = root.optJSONObject("wordMnemonic")?.optJSONArray("homophoneMnemonics")?.optJSONObject(0)
         if (mn != null) out.put("association", mn) else out.put("association", JSONObject.NULL)
+        // 英美音标（有道 ec 数据，无则不写、界面如实显暂无）
+        val ecWord = root.optJSONObject("ec")?.optJSONArray("word")?.optJSONObject(0)
+        ecWord?.optString("ukphone")?.takeIf { it.isNotEmpty() }?.let { out.put("uk_ph", it) }
+        ecWord?.optString("usphone")?.takeIf { it.isNotEmpty() }?.let { out.put("us_ph", it) }
         out.put("source", "web")
         data.extrasWeb.put(word, out); data.saveExtrasWeb()
         out

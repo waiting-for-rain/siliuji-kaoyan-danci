@@ -244,8 +244,8 @@ fun BottomSheet(ui: Ui, onDismiss: () -> Unit, content: @Composable ColumnScope.
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val scrim by animateFloatAsState(if (shown) 0.42f else 0f,
-        tween(Cos.DurSheet, easing = Cos.EaseFluid), label = "sheetScrim")
-    val rise by animateFloatAsState(if (shown) 0f else 56f,
+        tween(if (AnimState.on) Cos.DurSheet else 0, easing = Cos.EaseFluid), label = "sheetScrim")
+    val rise by animateFloatAsState(if (shown || !AnimState.on) 0f else 56f,
         Cos.sheetSpring(), label = "sheetRise")
     val sheetScale by animateFloatAsState(if (shown) 1f else 0.985f,
         spring(dampingRatio = 0.86f, stiffness = 360f), label = "sheetScale")
@@ -312,11 +312,13 @@ fun FlameGraphic(level: Int, sizeDp: Int = 120, streak: Int = level, dark: Boole
         tween(320, easing = Cos.EaseFluid), label = "flameVigor")
     val levelT = if (level <= 0) 0f else (level - 1) / 19f
     val infinite = rememberInfiniteTransition(label = "flame")
-    val phase by infinite.animateFloat(0f, (2 * Math.PI).toFloat(),
+    val phaseRaw by infinite.animateFloat(0f, (2 * Math.PI).toFloat(),
         infiniteRepeatable(tween(2800, easing = LinearEasing)), label = "phase")
-    val breath by infinite.animateFloat(0.97f, 1.03f,
+    val phase = if (AnimState.on) phaseRaw else 0.8f // 动画关：火苗静止定格
+    val breathRaw by infinite.animateFloat(0.97f, 1.03f,
         infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "breath")
+    val breath = if (AnimState.on) breathRaw else 1f
     Canvas(Modifier.size(sizeDp.dp).semantics {
         contentDescription = "连续打卡 $streak 天火苗" }) {
         val cx = size.width / 2; val base = size.height * 0.90f
@@ -491,7 +493,7 @@ fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
                         radius = 999.dp, hapticsOn = hapticsOn(data), onClick = {
                             focusManager.clearFocus()
                             holder.detailStack.add(resolveEntry(data, row[0]) to
-                                "full|${data.currentBank().progKey}"); holder.bump() }) {
+                                "full|${data.effProgKey()}"); holder.bump() }) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {

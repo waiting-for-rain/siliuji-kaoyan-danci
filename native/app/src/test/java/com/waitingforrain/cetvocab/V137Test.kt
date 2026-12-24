@@ -30,7 +30,7 @@ class V137Test {
 
     @Test fun glassCardNoWhiteFrameContentClickable() {
         var clicks = 0
-        val ui = Ui(PALETTES[5], false)
+        val ui = Ui(PALETTES[6], false)
         rule.setContent {
             Column(Modifier.fillMaxSize()) {
                 GlassCard(ui) {
@@ -79,6 +79,6 @@ class V137Test {
                 rule.waitForIdle()
             }
         }
-        assertEquals(12, clicks)
+        assertEquals(14, clicks) // 7 主题 × 深浅
     }
 }

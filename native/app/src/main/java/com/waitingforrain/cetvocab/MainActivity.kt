@@ -42,10 +42,10 @@ class MainActivity : ComponentActivity() {
                     startOldRestore(data, holder, firstLaunch = true) { ready = true }
                 }
             }
-            val prefDark = when (data.prefs.optString("cet-theme")) {
-                "dark" -> true; "light" -> false; else -> null }
+            val prefDark = when (data.themeMode()) {
+                "dark" -> true; "light" -> false; else -> null } // auto 跟随系统
             val dark = darkOverride ?: prefDark ?: systemDark
-            Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF0A0A0E) else Color(0xFFF2F2F4))) {
+            Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF171A1F) else Color(0xFFF4F5F3))) {
                 // 在 Box 内容作用域内读 version 并订阅，否则 bump 后 when 不重组（开屏卡死）
                 val v = holder.version
                 when {
@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
                         val next = !dark
                         darkOverride = next
                         data.prefs.put("cet-theme", if (next) "dark" else "light")
+                            .put("cet-theme-mode", if (next) "dark" else "light")
                         data.save(); holder.bump()
                     }
                 }

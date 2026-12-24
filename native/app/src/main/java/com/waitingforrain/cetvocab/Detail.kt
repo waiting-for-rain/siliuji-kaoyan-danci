@@ -1,6 +1,9 @@
 package com.waitingforrain.cetvocab
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,15 +28,25 @@ fun hapticsOn(data: AppData) = data.prefs.optString("cet-haptics") != "off"
 @Composable
 fun AudioBtns(ui: Ui, data: AppData, word: String) {
     val ctx = LocalContext.current
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
-            onClick = { Audio.playSingle(ctx, word, 2) }) {
-            Text("🔊 美式", fontSize = 14.sp, color = ui.buttonInk,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) }
-        LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
-            onClick = { Audio.playSingle(ctx, word, 1) }) {
-            Text("🔊 英式", fontSize = 14.sp, color = ui.buttonInk,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) }
+    var ripple by remember(word) { mutableIntStateOf(0) }
+    val rippleT by androidx.compose.animation.core.animateFloatAsState(
+        if (ripple % 2 == 1) 1f else 0f,
+        androidx.compose.animation.core.tween(if (AnimState.on) 520 else 0),
+        label = "speakerRipple")
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        listOf(2 to "🔊 美式", 1 to "🔊 英式").forEach { (type, label) ->
+            Box(contentAlignment = Alignment.Center) {
+                if (rippleT > 0.01f && rippleT < 0.99f) Box(Modifier.size(44.dp)
+                    .graphicsLayer { val sc = 1f + rippleT * 0.9f; scaleX = sc; scaleY = sc
+                        alpha = (1f - rippleT) * 0.5f }
+                    .border(1.5.dp, ui.accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp)))
+                LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
+                    onClick = { ripple++; Audio.playSingle(ctx, word, type) }) {
+                    Text(label, fontSize = 14.sp, color = ui.buttonInk,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) }
+            }
+        }
     }
 }
 
@@ -60,7 +73,7 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
     var antLoaded by remember(entry.word) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(entry.word) {
-        Audio.playBoth(ctx, entry.word)
+        if (data.autoPlay()) Audio.playBoth(ctx, entry.word)
         withContext(Dispatchers.IO) {
             val ex = fetchExtras(data, entry.word)
             val ant = fetchAntonyms(data, entry.word)
@@ -69,7 +82,7 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
         }
     }
     fun openWord(w: String) {
-        holder.detailStack.add(resolveEntry(data, w) to "full|${data.currentBank().progKey}")
+        holder.detailStack.add(resolveEntry(data, w) to "full|${data.effProgKey()}")
         holder.bump()
     }
     Column(Modifier.fillMaxWidth()) {
@@ -81,8 +94,30 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             Text(entry.phonetic, fontSize = 16.sp, color = ui.muted)
         Spacer(Modifier.height(8.dp))
         ExamBadges(ui, data, entry.word)
+        val ukPh = extras?.optString("uk_ph") ?: ""
+        val usPh = extras?.optString("us_ph") ?: ""
+        if (ukPh.isNotEmpty() || usPh.isNotEmpty())
+            Text(listOfNotNull(
+                usPh.takeIf { it.isNotEmpty() }?.let { "美 /$it/" },
+                ukPh.takeIf { it.isNotEmpty() }?.let { "英 /$it/" }).joinToString("   "),
+                fontSize = 14.sp, color = ui.muted, modifier = Modifier.padding(top = 4.dp))
+        else if (extrasLoaded)
+            Text("英美分开音标暂无（上方为词库音标），发音可点下方美式/英式",
+                fontSize = 12.sp, color = ui.muted, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(12.dp))
         AudioBtns(ui, data, entry.word)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val fav = data.isFavorite(entry.word)
+            Chip(ui, if (fav) "已收藏" else "收藏", fav, hapticsOn(data)) {
+                data.prog(entry.word).put("favorite", !fav); data.save()
+                holder.showToast(if (fav) "已取消收藏" else "已收藏") }
+            Chip(ui, "加入自定义词本", false, hapticsOn(data)) {
+                if (data.addCustomWord(entry)) holder.showToast("已加入自定义词本")
+                else holder.showToast("自定义词本里已有这个词") }
+            Chip(ui, "AI 助手", false, hapticsOn(data)) {
+                holder.aiWord = entry; holder.aiResult = ""; holder.bump() }
+        }
 
         SectionTitle(ui, "释义", hapticsOn = hapticsOn(data))
         GlassCard(ui) {
@@ -115,7 +150,10 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             else { Text(entry.example, fontFamily = PrintFont, fontSize = 16.sp, color = ui.ink)
                 if (entry.exampleCn.isNotEmpty())
                     Text(entry.exampleCn, fontSize = 14.sp, color = ui.muted,
-                        modifier = Modifier.padding(top = 6.dp)) }
+                        modifier = Modifier.padding(top = 6.dp))
+                Spacer(Modifier.height(10.dp))
+                GhostBtn(ui, "🔊 朗读例句", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
+                    Audio.speakText(ctx, entry.example, 2) } }
         }
 
         SectionTitle(ui, "单词联想", hapticsOn = hapticsOn(data))
@@ -151,7 +189,7 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             }
         }
 
-        SectionTitle(ui, "常用短语", hapticsOn = hapticsOn(data))
+        SectionTitle(ui, "固定搭配", hapticsOn = hapticsOn(data))
         GlassCard(ui) {
             val phrs = extras?.optJSONArray("phrases")
             when {
@@ -202,6 +240,61 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             else WrapChips(sim.map { it.word }) { w -> WordChip(ui, data, w, ::openWord) }
         }
 
+        SectionTitle(ui, "易混辨析", hapticsOn = hapticsOn(data))
+        GlassCard(ui) {
+            val sim = remember(entry.word) { similarWords(data, entry.word) }
+            if (sim.isEmpty()) Text("暂无形近易混词。", color = ui.muted)
+            else {
+                Text("与拼写相近词的释义对照（本地形近计算；无人工辨析数据，不编造区别说明，"
+                    + "想要详细辨析可用上方 AI 助手）。", fontSize = 12.sp, color = ui.muted)
+                Spacer(Modifier.height(8.dp))
+                (listOf(entry) + sim.take(4)).forEach { e ->
+                    Row(Modifier.padding(vertical = 3.dp)) {
+                        Text(e.word, fontFamily = PrintFont, fontWeight = FontWeight.Bold,
+                            color = if (e.word == entry.word) ui.accent else ui.ink,
+                            modifier = Modifier.width(110.dp))
+                        Text(shortMeaning(data, e), fontSize = 13.sp, color = ui.muted,
+                            modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        SectionTitle(ui, "词根词缀", hapticsOn = hapticsOn(data))
+        GlassCard(ui) {
+            val assoc = extras?.opt("association")
+            val segs = (assoc as? JSONObject)?.optJSONArray("segments")
+            if (!extrasLoaded) Text("正在加载…", color = ui.muted)
+            else if (segs != null && segs.length() > 0) {
+                Text("暂无真实词根词缀数据；以下为现有联想拆分，仅作记忆辅助，不冒充词源。",
+                    fontSize = 12.sp, color = ui.muted)
+                Spacer(Modifier.height(8.dp))
+                WrapChips((0 until segs.length()).mapNotNull { i ->
+                    segs.optJSONObject(i)?.let {
+                        it.optString("letters") + " · " + it.optString("association") } },
+                    maxCharsPerRow = 30) { label -> Badge(ui, label, ui.accent) }
+            } else Text("暂无真实词根词缀数据。", color = ui.muted)
+        }
+
+        SectionTitle(ui, "我的笔记", hapticsOn = hapticsOn(data))
+        GlassCard(ui) {
+            var noteInput by remember(entry.word) { mutableStateOf(data.noteOf(entry.word)) }
+            Row(Modifier.buttonGlass(ui, 24.dp).focusGlow(ui, 24.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Box(Modifier.weight(1f)) {
+                    if (noteInput.isEmpty()) Text("写一句自己的记忆笔记…", color = ui.buttonMuted)
+                    BasicTextField(noteInput, { noteInput = it }, singleLine = false,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            color = ui.buttonInk, fontSize = 15.sp),
+                        modifier = Modifier.fillMaxWidth())
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            GhostBtn(ui, "保存笔记", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
+                data.prog(entry.word).put("note", noteInput.trim()); data.save()
+                holder.showToast("笔记已保存（本机）") }
+        }
+
         SectionTitle(ui, "反义词", hapticsOn = hapticsOn(data))
         GlassCard(ui) {
             when {
@@ -213,7 +306,7 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
 
         if (showProgress) {
             Spacer(Modifier.height(18.dp))
-            val pk = progKey ?: data.currentBank().progKey
+            val pk = progKey ?: data.effProgKey()
             val p = data.peek(entry.word, pk)
             GlassCard(ui) {
                 if (entry.cet6Addition) { Badge(ui, "六级新增词", ui.accent); Spacer(Modifier.height(8.dp)) }

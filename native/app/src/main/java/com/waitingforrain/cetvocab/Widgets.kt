@@ -82,9 +82,9 @@ fun ProgressBar(ui: Ui, frac: Float, color: Color? = null) {
 fun Chip(ui: Ui, text: String, selected: Boolean, hapticsOn: Boolean = true, onClick: () -> Unit) {
     LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn,
         selected = selected, onClick = onClick) {
-        Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            color = if (selected) ui.link else ui.buttonInk,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp))
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            softWrap = false, color = if (selected) ui.link else ui.buttonInk,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
     }
 }
 @Composable

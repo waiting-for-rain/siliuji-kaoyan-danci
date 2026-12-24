@@ -20,14 +20,15 @@ import androidx.compose.ui.unit.sp
 val LEGAL = listOf(
     Triple("about", "关于本应用", listOf(
         "我的四六级 · 版本 $APP_VERSION",
-        "一款大学英语四级 / 六级背单词与刷题应用：四个词库（四级精选、六级精选、四级完整、六级完整）可切换背诵，另有英汉词典可查词，带生疏词与艾宾浩斯复习、刷题、每日短文与打卡统计。学习进度保存在本机，联网时自动更新词库与拉取每日短文，没网照常用本地词库。")),
+        "一款大学英语四级 / 六级背单词与刷题应用：核心/高频/真题/大纲/自定义多本词书可切换背诵（高频与真题词由现有考频数据派生，口径在词书页标注），另有英汉词典可查词，带生词本与错题本、艾宾浩斯复习、刷题、每日短文与打卡统计。学习进度保存在本机，联网时自动更新词库与拉取每日短文，没网照常用本地词库离线背词。")),
     Triple("permissions", "权限说明", listOf(
-        "本应用只申请以下两项权限：",
+        "本应用只申请以下权限：",
         "· 联网：检查并更新词库、上报当天新词生成并拉取每日短文、播放单词发音、获取近义词 / 常用短语 / 单词联想与反义词数据。无网络时使用本地词库与缓存，核心背词功能不受影响。",
         "· 震动：点击按钮时的轻微震动反馈，可在「设置」页的「按键震动」开关中随时关闭。",
+        "· 通知：仅在你打开「复习提醒」后用于本地到点提醒，可在设置中关闭。",
         "除此之外，本应用不申请通讯录、位置、相机、麦克风、相册、文件等任何其他权限。")),
     Triple("privacy", "隐私政策", listOf(
-        "本应用可自愿用邮箱注册云同步账号（不注册也能完整使用）；不收集姓名、手机号等个人身份信息，不接入广告、统计分析或第三方追踪服务。",
+        "本应用无需注册账号；不收集姓名、手机号等个人身份信息，不接入广告、统计分析或第三方追踪服务。详情页 AI 助手为可选功能：豆包 API 密钥由你自己填写并只保存在本机，使用时问题会发送到豆包方舟接口；不填密钥则该功能不可用，其余功能不受影响。",
         "学习进度、打卡记录与各项设置保存在本机（应用本地存储）中，不上传云端；卸载应用会清除本地进度，请用覆盖安装升级。例外：每天背完今日单词后，应用会把当天新学的单词列表（仅单词与日期）上报到短文生成中转频道（ntfy），用于生成当天的今日短文，每天只上报一次。",
         "联网功能仅用于：从 GitHub 检查词库更新；上报当天新词并从 GitHub Pages 拉取每日短文与单词扩展数据；向有道词典请求单词发音与词典扩展内容；向 Datamuse（WordNet 词关联数据）请求单词反义词。这些请求只包含所查询的单词本身，不包含个人身份信息。网络服务提供方可能按其自身政策记录常规访问日志。")),
     Triple("agreement", "用户协议", listOf(
@@ -78,8 +79,9 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
                     data.save(); holder.bump() }
             }
         }
+        SettingsSpecSection(ui, data, holder)
         SectionTitle(ui, "主题颜色", hapticsOn = hapticsOn(data))
-        val current = data.prefs.optString("cet-palette").ifEmpty { "liuguang" }
+        val current = data.prefs.optString("cet-palette").ifEmpty { "morandi" }
         for (row in PALETTES.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(bottom = 12.dp)) {
@@ -216,7 +218,7 @@ fun FlameLevelsScreen(ui: Ui, data: AppData, holder: Holder) {
 }
 
 fun planText(data: AppData, per: Int): String {
-    val c = data.counts(); val remaining = c[0] - c[1]; val bank = data.currentBank()
+    val c = data.counts(); val remaining = c[0] - c[1]; val bank = data.currentBook()
     if (remaining <= 0) return "「${bank.short}」已全部学完，继续复习巩固吧。"
     val days = (remaining + per - 1) / per
     val date = addDays(todayStr(), days).split("-")

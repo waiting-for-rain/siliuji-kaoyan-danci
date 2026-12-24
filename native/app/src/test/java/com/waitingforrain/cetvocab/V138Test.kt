@@ -38,7 +38,7 @@ class V138Test {
 
     @Test fun softRingAndSheetRenderClickable() {
         var clicks = 0
-        val ui = Ui(PALETTES[5], false)
+        val ui = Ui(PALETTES[6], false)
         rule.setContent {
             Column(Modifier.fillMaxSize()) {
                 SoftRing(ui)
@@ -107,6 +107,6 @@ class V138Test {
                 rule.waitForIdle()
             }
         }
-        assertEquals(24, clicks)
+        assertEquals(28, clicks) // 7 主题 × 深浅 × 2 控件
     }
 }

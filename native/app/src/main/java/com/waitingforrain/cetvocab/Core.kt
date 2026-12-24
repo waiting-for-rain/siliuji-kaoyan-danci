@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlin.random.Random
 
-const val APP_VERSION = "1.42"
+const val APP_VERSION = "1.43"
 const val DICT_WORD_COUNT = 36976
 const val NTFY_TOPIC = "__NTFY_TOPIC__"
 val INTERVALS = intArrayOf(0, 1, 2, 4, 7, 15, 30)
@@ -53,6 +53,9 @@ fun bankById(id: String?) = BANKS.firstOrNull { it.id == id }
 data class Palette(val id: String, val name: String, val desc: String, val accentLight: Long,
     val accentDark: Long, val bgLight: Long, val stops: List<Long>)
 val PALETTES = listOf(
+    // 总规范：低饱和莫兰迪 + 柔和静谧蓝为新默认（已选过主题的用户保留原选择）
+    Palette("morandi", "静谧莫兰迪", "静谧蓝配浅绿浅橙，低饱和长学不累", 0xFF5B7FA6, 0xFF8FB0CC, 0xFFF4F5F3,
+        listOf(0xFF5B7FA6, 0xFF8FA8BF, 0xFFA8BFA5, 0xFFD9B48F, 0xFFB7C4CE, 0xFF93A8A0, 0xFFC9B8A8)),
     Palette("liuguang", "流光溢彩", "红金紫蓝液体流光", 0xFF2F6BFF, 0xFF5B8CFF, 0xFFF3F5F9,
         listOf(0xFFFF4054, 0xFFFF7A3D, 0xFFFFB020, 0xFFD94FD0, 0xFF7B5CFF, 0xFF00BFFF, 0xFF6495ED)),
     Palette("qingzhu", "青竹金雷", "翠竹绿配金色雷光", 0xFF0A7A52, 0xFF3ECF8E, 0xFFF1F7F2,
@@ -88,6 +91,16 @@ object Io {
         c.outputStream.use { it.write(body.toByteArray()) }
         c.responseCode in 200..299
     } catch (e: Exception) { false }
+    fun postJsonText(url: String, body: String, headers: Map<String, String> = emptyMap(),
+                     timeoutMs: Int = 30000): String? = try {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true
+        c.connectTimeout = timeoutMs; c.readTimeout = timeoutMs
+        c.setRequestProperty("Content-Type", "application/json")
+        headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+        c.outputStream.use { it.write(body.toByteArray()) }
+        if (c.responseCode in 200..299) c.inputStream.bufferedReader().readText() else null
+    } catch (e: Exception) { null }
 }
 
 class DataRepo(private val ctx: Context) {
@@ -207,7 +220,8 @@ class AppData(val ctx: Context) {
         if (state.optJSONObject("targets") == null) state.put("targets", JSONObject().put("newWords", 35).put("review", 105))
         if (state.optJSONObject("progress") == null) state.put("progress", JSONObject())
         val prog = state.getJSONObject("progress")
-        listOf("cet4", "cet6", "cet4Full", "cet6Full").forEach { if (prog.optJSONObject(it) == null) prog.put(it, JSONObject()) }
+        listOf("cet4", "cet6", "cet4Full", "cet6Full", "custom").forEach { if (prog.optJSONObject(it) == null) prog.put(it, JSONObject()) }
+        if (state.optJSONArray("customWords") == null) state.put("customWords", JSONArray())
         if (state.optJSONObject("days") == null) state.put("days", JSONObject())
         var level = if (state.optString("level") == "cet6") "cet6" else "cet4"
         if (bankById(state.optString("bankId")) == null) state.put("bankId", "$level-core")
@@ -240,14 +254,14 @@ class AppData(val ctx: Context) {
     }
     fun currentBank(): Bank = bankById(state.optString("bankId"))
         ?: if (state.optString("level") == "cet6") BANKS[1] else BANKS[0]
-    fun words(): List<WordEntry> = repo.banksWords[currentBank().wordsKey] ?: emptyList()
+    fun words(): List<WordEntry> = bookWords(currentBook())
     fun targetsNew() = state.getJSONObject("targets").optInt("newWords", 35)
     fun targetsReview() = state.getJSONObject("targets").optInt("review", 105)
-    fun progRows(progKey: String = currentBank().progKey): JSONObject =
+    fun progRows(progKey: String = effProgKey()): JSONObject =
         state.getJSONObject("progress").optJSONObject(progKey) ?: JSONObject().also {
             state.getJSONObject("progress").put(progKey, it) }
-    fun peek(word: String, progKey: String = currentBank().progKey): JSONObject? = progRows(progKey).optJSONObject(word)
-    fun prog(word: String, progKey: String = currentBank().progKey): JSONObject {
+    fun peek(word: String, progKey: String = effProgKey()): JSONObject? = progRows(progKey).optJSONObject(word)
+    fun prog(word: String, progKey: String = effProgKey()): JSONObject {
         val rows = progRows(progKey)
         return rows.optJSONObject(word) ?: JSONObject()
             .put("stage", 0).put("next", "").put("wrong", 0).put("mastered", false)
@@ -265,7 +279,7 @@ class AppData(val ctx: Context) {
         val d = dayObj(date)
         var banks = d.optJSONObject("banks")
         if (banks == null) { banks = JSONObject(); d.put("banks", banks) }
-        val id = currentBank().id
+        val id = if (currentBook().kind == "custom") "custom" else currentBank().id
         banks.optJSONObject(id)?.let { return it }
         val rec = JSONObject().put("newDone", 0).put("reviewDone", 0).put("quizTotal", 0).put("quizCorrect", 0)
         val topSum = d.optInt("newDone") + d.optInt("reviewDone") + d.optInt("quizTotal") + d.optInt("quizCorrect")
@@ -312,7 +326,7 @@ class AppData(val ctx: Context) {
         if (arr != null && arr.length() > 0)
             return (0 until arr.length()).map { arr.optString(it) }.distinct().take(60)
         val out = ArrayList<String>()
-        for (b in BANKS) { val rows = progRows(b.progKey)
+        for (b in BANKS + listOf(Bank("custom", "", "", "cet4", false, "custom", "custom", "", ""))) { val rows = progRows(b.progKey)
             for (w in rows.keys()) if (rows.optJSONObject(w)?.optString("firstSeen") == date && w !in out) out.add(w) }
         return out.take(60)
     }

@@ -2,6 +2,12 @@ package com.waitingforrain.cetvocab
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -55,8 +61,17 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var assocHint by remember(item.w.word, s.hintLevel) { mutableStateOf<String?>(null) }
+    var flipped by remember(item.w.word, s.roundNo) { mutableStateOf(false) }
+    var revealed by remember(item.w.word, s.roundNo) { mutableStateOf(false) }
+    var dictInput by remember(item.w.word, s.roundNo) { mutableStateOf("") }
+    var dragX by remember(item.w.word, s.roundNo) { mutableFloatStateOf(0f) }
+    val flipDeg by androidx.compose.animation.core.animateFloatAsState(
+        if (flipped) 180f else 0f,
+        if (data.flipAnimOn()) androidx.compose.animation.core.tween(420,
+            easing = Cos.EaseFluid) else androidx.compose.animation.core.snap(),
+        label = "cardFlip")
     LaunchedEffect(item.w.word, s.roundNo, s.map[item.w.word]?.shown) {
-        if (s.phase == "self") Audio.playBoth(ctx, item.w.word)
+        if (s.phase == "self" && data.autoPlay()) Audio.playBoth(ctx, item.w.word)
     }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -66,7 +81,20 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
             Spacer(Modifier.height(18.dp))
             if (s.phase == "self") {
                 val steps = holder.hintSteps(item)
-                GlassCard(ui, Modifier.clickable(
+                GlassCard(ui, Modifier
+                    .offset { IntOffset((dragX * 0.55f).roundToInt(), 0) } // 跟手轻微阻尼
+                    .graphicsLayer { rotationY = flipDeg; cameraDistance = 14f * density }
+                    .pointerInput(item.w.word, s.phase) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                // 左右滑动切换：右滑认识、左滑不认识（与按钮同一判定路径）
+                                when { dragX > 220f -> holder.answerLearn(true)
+                                       dragX < -220f -> holder.answerLearn(false) }
+                                dragX = 0f },
+                            onDragCancel = { dragX = 0f }
+                        ) { _, amount -> dragX += amount }
+                    }
+                    .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null) {
                     if (s.hintLevel < steps.size) {
@@ -92,17 +120,69 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                         ExamBadges(ui, data, item.w.word)
                     }
                     Spacer(Modifier.height(18.dp))
-                    Text(item.w.word, fontFamily = PrintFont, fontWeight = FontWeight.Bold,
-                        color = ui.ink, textAlign = TextAlign.Center,
-                        fontSize = when { item.w.word.length <= 8 -> 48.sp
-                            item.w.word.length <= 12 -> 38.sp; else -> 31.sp },
-                        maxLines = 1, modifier = Modifier.fillMaxWidth())
-                    if (item.w.phonetic.isNotEmpty())
-                        Text(item.w.phonetic, color = ui.muted, textAlign = TextAlign.Center,
+                    val hideWord = (s.mode == "listen" && !revealed) ||
+                        (s.mode == "dictation" && !revealed)
+                    if (flipped) {
+                        // 卡片背面：释义（翻面计为用过提示，与扇贝规则不冲突）
+                        Text(coreMeaningText(data, item.w), fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold, color = ui.ink,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                        Text("已翻面看释义 · 点「认识」将按不认识处理",
+                            fontSize = 13.sp, color = ui.muted, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                    } else if (hideWord && s.mode == "listen") {
+                        Text("听音辨词", fontSize = 34.sp, fontWeight = FontWeight.Bold,
+                            color = ui.ink, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth())
+                        Text("先听发音，在心里拼出这个词", fontSize = 14.sp, color = ui.muted,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    } else if (hideWord && s.mode == "dictation") {
+                        Text("默写自测", fontSize = 15.sp, color = ui.muted,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                        Text(coreMeaningText(data, item.w), fontSize = 22.sp,
+                            fontWeight = FontWeight.SemiBold, color = ui.ink,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        if (item.w.phonetic.isNotEmpty())
+                            Text(item.w.phonetic, color = ui.muted, textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                    } else {
+                        Text(item.w.word, fontFamily = PrintFont, fontWeight = FontWeight.Bold,
+                            color = ui.ink, textAlign = TextAlign.Center,
+                            fontSize = when { item.w.word.length <= 8 -> 48.sp
+                                item.w.word.length <= 12 -> 38.sp; else -> 31.sp },
+                            maxLines = 1, modifier = Modifier.fillMaxWidth())
+                        if (item.w.phonetic.isNotEmpty())
+                            Text(item.w.phonetic, color = ui.muted, textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
                     Spacer(Modifier.height(16.dp))
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         AudioBtns(ui, data, item.w.word) }
+                    if (s.mode == "dictation" && !flipped) {
+                        Spacer(Modifier.height(14.dp))
+                        Row(Modifier.buttonGlass(ui, 999.dp).focusGlow(ui)
+                            .padding(horizontal = 18.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                if (dictInput.isEmpty())
+                                    Text("在这里拼写这个词…", color = ui.buttonMuted)
+                                BasicTextField(dictInput, { dictInput = it }, singleLine = true,
+                                    textStyle = androidx.compose.ui.text.TextStyle(
+                                        color = ui.buttonInk, fontSize = 17.sp),
+                                    modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryBtn(ui, "检查拼写", Modifier.fillMaxWidth(),
+                            enabled = dictInput.isNotBlank(), hapticsOn = hapticsOn(data)) {
+                            val ok = dictInput.trim().equals(item.w.word, ignoreCase = true)
+                            if (ok && !s.hintUsed) holder.answerLearn(true)
+                            else if (ok) holder.answerFuzzy()
+                            else holder.answerLearn(false)
+                        }
+                    }
                     Spacer(Modifier.height(20.dp))
                     // 提示区
                     for (i in 0 until s.hintLevel) {
@@ -119,11 +199,30 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                         }
                     }
                     Text(when {
-                        s.hintLevel == 0 -> "先想一想，认识还是不认识 · 没想起来点卡片看提示"
+                        s.mode == "listen" && !revealed -> "听不清可点发音重听 · 想不起来点下方「显示单词」"
+                        s.mode == "dictation" && !revealed -> "遮住释义回忆拼写 · 拼对算认识，拼错进生词本"
+                        s.hintLevel == 0 -> "先想一想 · 点卡片看提示 · 右滑认识 / 左滑不认识"
                         s.hintLevel < steps.size -> "已用提示 · 再点卡片看下一级提示"
                         else -> "已用提示 · 点「认识」将按不认识处理" },
                         fontSize = 13.sp, color = ui.muted, textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()) {
+                    if (s.mode == "card") Chip(ui, if (flipped) "翻回正面" else "翻面看释义",
+                        flipped, hapticsOn(data)) {
+                        flipped = !flipped
+                        if (flipped) { s.hintUsed = true; s.map[item.w.word]?.hintUsed = true }
+                        holder.bump() }
+                    if ((s.mode == "listen" || s.mode == "dictation") && !revealed)
+                        Chip(ui, "显示单词", false, hapticsOn(data)) {
+                            revealed = true; s.hintUsed = true
+                            s.map[item.w.word]?.hintUsed = true; holder.bump() }
+                    Chip(ui, "加入生词本", data.peek(item.w.word)?.optBoolean("unfamiliar") == true,
+                        hapticsOn(data)) {
+                        data.prog(item.w.word).put("unfamiliar", true); data.save()
+                        holder.showToast("已加入生词本") }
                 }
                 val m = s.map[item.w.word]!!
                 if (m.judgment == null && !s.hintUsed) {
@@ -142,6 +241,7 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                         s.verdict == "easy" -> "太简单 · 已掌握"
                         s.verdict == "unknown" && s.detailOrigin == "hint" -> "不认识 / 用过提示"
                         s.verdict == "unknown" -> "不认识"
+                        s.verdict == "fuzzy" -> "模糊 · 后续组再现巩固"
                         else -> "认识" })
                 Spacer(Modifier.height(110.dp))
             }
@@ -156,6 +256,11 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                     bgColor = ui.danger.copy(alpha = if (ui.dark) 0.28f else 0.14f),
                     hapticsOn = hapticsOn(data), onClick = { holder.answerLearn(false) }) {
                     Text("✕ 不认识", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ui.danger) }
+                LiquidSurface(ui, Modifier.height(56.dp), radius = 999.dp,
+                    bgColor = ui.orange.copy(alpha = if (ui.dark) 0.30f else 0.18f),
+                    hapticsOn = hapticsOn(data), onClick = { holder.answerFuzzy() }) {
+                    Text("模糊", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ui.orange,
+                        modifier = Modifier.padding(horizontal = 16.dp)) }
                 PrimaryBtn(ui, "✓ 认识", Modifier.weight(1f), hapticsOn = hapticsOn(data)) {
                     holder.answerLearn(true) }
             } else {
@@ -203,6 +308,7 @@ fun SummaryScreen(ui: Ui, data: AppData, holder: Holder) {
                             Text(shortMeaning(data, item.w), fontSize = 13.sp, color = ui.muted)
                         }
                         if (red) Badge(ui, "曾不认识 · 还会再现", ui.danger)
+                        else if (m.judgment == "fuzzy") Badge(ui, "模糊 · 还会再现", ui.orange)
                         else if (m.judgment == "easy") Badge(ui, "太简单", ui.green)
                     }
                 }
@@ -229,7 +335,7 @@ fun LearnDoneScreen(ui: Ui, data: AppData, holder: Holder) {
         FlameGraphic(flameLevel(data.streak()), 130, data.streak(), ui.dark)
         Text("背完了", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = ui.ink)
         if (s != null) Text(
-            "${s.total} 个词都背完了。认识 ${s.knownMarks} 个 · 不认识 ${s.unknownMarks} 个" +
+            "${s.total} 个词都背完了。认识 ${s.knownMarks} 个 · 模糊 ${s.fuzzyMarks} 个 · 不认识 ${s.unknownMarks} 个" +
             (if (s.easyMarks > 0) " · 太简单 ${s.easyMarks} 个" else "") +
             "，不认识的词已加入「生疏」名单，明天再见。",
             color = ui.muted, textAlign = TextAlign.Center,
@@ -246,7 +352,8 @@ fun QuizSetup(ui: Ui, data: AppData, holder: Holder) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, "刷题")
-        Text("正在备考${data.currentBank().short} · 已学 ${counts[1]} 词",
+        Text("选词测试 · 正在备考${data.currentBook().short} · 已学 ${counts[1]} 词" +
+            (data.stats().let { if (it.accuracy >= 0) " · 累计正确率 ${it.accuracy}%" else "" }),
             color = ui.muted, modifier = Modifier.padding(bottom = 6.dp))
         SectionTitle(ui, "范围", hapticsOn = hapticsOn(data))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -294,7 +401,7 @@ fun QuizRun(ui: Ui, data: AppData, holder: Holder) {
     val q = holder.quiz ?: return
     val qq = q.qs[q.idx]
     val ctx = LocalContext.current
-    LaunchedEffect(q.idx) { if (qq.type == "en2cn") Audio.playBoth(ctx, qq.word.word) }
+    LaunchedEffect(q.idx) { if (qq.type == "en2cn" && data.autoPlay()) Audio.playBoth(ctx, qq.word.word) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(14.dp))
@@ -353,7 +460,7 @@ fun QuizRun(ui: Ui, data: AppData, holder: Holder) {
                 }
                 Spacer(Modifier.height(12.dp))
                 GhostBtn(ui, "查看单词详情", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
-                    holder.detailStack.add(qq.word to "core|${data.currentBank().progKey}")
+                    holder.detailStack.add(qq.word to "core|${data.effProgKey()}")
                     holder.bump() }
             }
             Spacer(Modifier.height(14.dp))
@@ -384,7 +491,7 @@ fun QuizResult(ui: Ui, data: AppData, holder: Holder) {
                     if (i > 0) { Spacer(Modifier.height(4.dp)); DividerLine(ui); Spacer(Modifier.height(4.dp)) }
                     LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp,
                         hapticsOn = hapticsOn(data), onClick = {
-                            holder.detailStack.add(qq.word to "full|${data.currentBank().progKey}")
+                            holder.detailStack.add(qq.word to "full|${data.effProgKey()}")
                             holder.bump() }) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                             Text(qq.word.word, fontFamily = PrintFont, fontSize = 18.sp,

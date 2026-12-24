@@ -25,6 +25,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -45,6 +46,8 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
     if (versionTick < 0) return
     val palette = PALETTES.firstOrNull { it.id == data.prefs.optString("cet-palette") } ?: PALETTES[0]
     val ui = Ui(palette, dark)
+    AnimState.on = data.animOn(); Audio.rate = data.speechRate()
+    val baseDensity = LocalDensity.current
     // 光场背景
     Box(Modifier.fillMaxSize().background(ui.bg)) {
         // 氛围光场（高级化）：克制纵深三层——顶部微光、主色晕染、底部暖意，
@@ -63,14 +66,16 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
             center = androidx.compose.ui.geometry.Offset(120f, 1500f), radius = 900f)))
 
         val inMain = holder.screen == "main"
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 14.dp)) {
-            if (inMain || holder.screen in listOf("settings", "legal", "flameLevels", "bankList"))
+        CompositionLocalProvider(LocalDensity provides
+            Density(baseDensity.density, baseDensity.fontScale * data.fontScale())) {
+        Column(Modifier.align(Alignment.TopCenter).widthIn(max = 760.dp).fillMaxSize().statusBarsPadding().padding(top = 14.dp)) { // 横屏限宽居中，触控友好
+            if (inMain || holder.screen in listOf("settings", "legal", "flameLevels", "bankList", "reviewList", "stats", "wordbook"))
                 TopBar(ui, data, holder, dark, onToggleDark)
             Box(Modifier.weight(1f)) {
               AnimatedContent(targetState = holder.screen, label = "screenTransition",
                 transitionSpec = {
                     // ColorOS 流体推拉：进入页横滑+淡入+微缩放，退出页反向让位
-                    (slideInHorizontally(Cos.pageSpring()) { it / 7 } +
+                    (slideInHorizontally(Cos.pageSpring()) { if (data.animOn()) it / 7 else 0 } +
                      fadeIn(androidx.compose.animation.core.tween(Cos.DurPage, easing = Cos.EaseFluid)) +
                      scaleIn(Cos.pageSpring(), initialScale = 0.985f)) togetherWith
                     (slideOutHorizontally(Cos.pageSpring()) { -it / 12 } +
@@ -93,7 +98,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                             when (tab) {
                                 "today" -> TodayScreen(ui, data, holder)
                                 "quiz" -> QuizSetup(ui, data, holder)
-                                "bank" -> BankScreen(ui, data, holder)
+                                "bank" -> BooksScreen(ui, data, holder)
                                 else -> MeScreen(ui, data, holder)
                             }
                         }
@@ -110,10 +115,14 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                     "legal" -> LegalScreen(ui, data, holder)
                     "flameLevels" -> FlameLevelsScreen(ui, data, holder)
                     "bankList" -> BankListScreen(ui, data, holder)
+                    "reviewList" -> ReviewListScreen(ui, data, holder)
+                    "stats" -> StatsScreen(ui, data, holder)
+                    "wordbook" -> WordbookScreen(ui, data, holder)
                 }
               }
             }
         }
+        } // CompositionLocalProvider（字体大小）
         if (inMain) Dock(ui, data, holder, Modifier.align(Alignment.BottomCenter))
         // 详情叠页
         holder.detailStack.lastOrNull()?.let { (entry, modeProg) ->
@@ -138,6 +147,13 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                         showProgress = true, progKey = parts.getOrNull(1))
                 }
             }
+        }
+        holder.aiWord?.let { AiSheet(ui, data, holder, it) }
+        if (holder.wordbookConfirm == "clear") {
+            ConfirmSheet(ui, data, "一键清空？",
+                "将清空当前列表的全部词（只清名单标记，不删学习进度）。确定吗？", "清空",
+                onCancel = { holder.wordbookConfirm = null; holder.bump() },
+                onConfirm = { holder.wordbookConfirm = null; holder.clearWordbook() })
         }
         holder.articleWord?.let { ArticleWordPopup(ui, data, holder, it) }
         if (holder.flamePopup) FlamePopup(ui, data, holder)
@@ -214,6 +230,11 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
             holder.screen in listOf("settings", "flameLevels") -> {
                 holder.screen = "main"; holder.tab = "me"; holder.bump() }
             holder.screen == "bankList" -> { holder.screen = "main"; holder.tab = "bank"; holder.bump() }
+            holder.aiWord != null -> { holder.aiWord = null; holder.bump() }
+            holder.wordbookConfirm != null -> { holder.wordbookConfirm = null; holder.bump() }
+            holder.screen == "reviewList" -> { holder.screen = "main"; holder.tab = "today"; holder.bump() }
+            holder.screen == "stats" -> { holder.screen = "main"; holder.tab = "me"; holder.bump() }
+            holder.screen == "wordbook" -> { holder.screen = "main"; holder.tab = "today"; holder.bump() }
             holder.screen == "search" -> {
                 holder.screen = "main"; holder.tab = holder.searchFrom; holder.bump() }
             holder.screen in listOf("learnDone", "learnEmpty", "quizResult") -> {
@@ -266,16 +287,17 @@ fun TopBar(ui: Ui, data: AppData, holder: Holder, dark: Boolean, onToggleDark: (
             Row(Modifier.buttonGlass(ui, 999.dp).padding(4.dp)
                 .onSizeChanged { cetWidthPx = it.width.toFloat() }) {
                 listOf("cet4" to "四级", "cet6" to "六级").forEach { (level, label) ->
-                    val selected = data.currentBank().level == level
+                    val selected = data.currentBook().level == level && data.currentBook().kind != "custom"
                     LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
                         selected = selected,
                         onClick = {
-                            val kind = if (data.currentBank().core) "core" else "full"
-                            val id = "$level-$kind"
-                            if (id != data.currentBank().id) {
-                                data.state.put("bankId", id).put("level", level)
-                                holder.session = null; holder.quiz = null; data.save()
-                                holder.showToast("已切换到${bankById(id)?.name}")
+                            val kind = data.currentBook().kind
+                            val target = BOOKS.firstOrNull { it.level == level && it.kind == kind }
+                                ?: bookById("$level-core")!!
+                            if (target.id != data.currentBook().id) {
+                                data.setBook(target)
+                                holder.session = null; holder.quiz = null
+                                holder.showToast("已切换到${target.name}")
                             } }) {
                         Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                             maxLines = 1, softWrap = false,
@@ -451,6 +473,17 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
             }
         }
         Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("card" to "卡片背词", "listen" to "听音背词", "dictation" to "默写自测")
+                .forEach { (id, label) ->
+                    Chip(ui, label, data.learnModePref() == id, hapticsOn(data)) {
+                        data.prefs.put("cet-learn-mode", id); data.save(); holder.bump() } }
+            Chip(ui, "选词测试", false, hapticsOn(data)) { holder.tab = "quiz"; holder.bump() }
+        }
+        Text("正在背 ${data.currentBook().name} · 范围：${when (data.scopePref()) {
+            "unfamiliar" -> "只背不熟"; "due" -> "只复习到期"; "new" -> "只学新词"; else -> "全部" }}（词书页可改）",
+            fontSize = 13.sp, color = ui.muted, modifier = Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(12.dp))
         // v1.37 去白框：开始背词外框卡去掉，按钮直接落光场
         Column(Modifier.fillMaxWidth()) {
             LiquidSurface(ui, Modifier.fillMaxWidth().height(58.dp), radius = 999.dp,
@@ -489,6 +522,17 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
             Badge(ui, "生疏 ${counts[3]} 词", ui.danger)
             if (rec.optInt("quizTotal") > 0)
                 Badge(ui, "今日刷题 ${rec.optInt("quizTotal")} 题 · 对 ${rec.optInt("quizCorrect")}", ui.green)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip(ui, "复习列表", false, hapticsOn(data)) {
+                holder.screen = "reviewList"; holder.bump() }
+            Chip(ui, "生词本", false, hapticsOn(data)) {
+                holder.wordbookTab = "unfamiliar"; holder.screen = "wordbook"; holder.bump() }
+            Chip(ui, "错题本", false, hapticsOn(data)) {
+                holder.wordbookTab = "wrong"; holder.screen = "wordbook"; holder.bump() }
+            Chip(ui, "数据看板", false, hapticsOn(data)) {
+                holder.screen = "stats"; holder.bump() }
         }
         if (counts[3] > 0) {
             SectionTitle(ui, "生疏词 · ${counts[3]} 个", hapticsOn = hapticsOn(data))
@@ -563,9 +607,10 @@ fun BankScreen(ui: Ui, data: AppData, holder: Holder) {
 
 @Composable
 fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
-    val bank = holder.bankCat ?: return
-    val words = data.repo.banksWords[bank.wordsKey] ?: emptyList()
-    val rows = data.progRows(bank.progKey)
+    val bank = holder.bankBook ?: holder.bankCat?.let { bookById(it.id) } ?: return
+    val words = data.bookWords(bank)
+    val rows = data.progRows(if (bank.kind == "custom") "custom"
+        else bankById(bank.sourceBankId)!!.progKey)
     fun status(w: WordEntry): String {
         val p = rows.optJSONObject(w.word)
         return when {
@@ -581,13 +626,13 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, bank.name) {
             holder.screen = "main"; holder.tab = "bank"; holder.bump() }
-        Text("共 ${words.size} 词 · ${bank.desc}", color = ui.muted, fontSize = 14.sp)
+        Text("共 ${words.size} 词 · ${bank.desc}\n${bank.sourceNote}", color = ui.muted, fontSize = 14.sp)
         Spacer(Modifier.height(14.dp))
-        val current = data.currentBank().id == bank.id
-        PrimaryBtn(ui, if (current) "正在背这个词库" else "设为正在背的词库",
+        val current = data.currentBook().id == bank.id
+        PrimaryBtn(ui, if (current) "正在背这本词书" else "设为正在背的词书",
             Modifier.fillMaxWidth(), enabled = !current, hapticsOn = hapticsOn(data)) {
-            data.state.put("bankId", bank.id).put("level", bank.level)
-            holder.session = null; holder.quiz = null; data.save()
+            data.setBook(bank)
+            holder.session = null; holder.quiz = null
             holder.showToast("已切换到${bank.name}") }
         Spacer(Modifier.height(14.dp))
         Row(Modifier.buttonGlass(ui, 999.dp).focusGlow(ui).padding(horizontal = 18.dp, vertical = 14.dp),
@@ -614,7 +659,7 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
                 if (i > 0) { Spacer(Modifier.height(3.dp)); DividerLine(ui); Spacer(Modifier.height(3.dp)) }
                 LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp,
                     hapticsOn = hapticsOn(data), onClick = {
-                        holder.detailStack.add(w to "full|${bank.progKey}"); holder.bump() }) {
+                        holder.detailStack.add(w to "full|${if (bank.kind == "custom") "custom" else bankById(bank.sourceBankId)!!.progKey}"); holder.bump() }) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -665,7 +710,7 @@ fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
                     Text("Lv.$lv " + if (lv > 0) FLAME_LEVELS[lv - 1].second else "尚未点燃",
                         fontSize = 14.sp, color = ui.buttonInk) } }
         }
-        Text("正在备考${data.currentBank().short} · 词库共 ${counts[0]} 词",
+        Text("正在备考${data.currentBook().short} · 词书共 ${counts[0]} 词",
             color = ui.muted, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
         GlassCard(ui) {
             val cells = listOf(
@@ -693,6 +738,16 @@ fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
         Last7(ui, data)
         SectionTitle(ui, "目标", hapticsOn = hapticsOn(data))
         TargetCard(ui, data, holder)
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip(ui, "数据看板", false, hapticsOn(data)) { holder.screen = "stats"; holder.bump() }
+            Chip(ui, "生词本", false, hapticsOn(data)) {
+                holder.wordbookTab = "unfamiliar"; holder.screen = "wordbook"; holder.bump() }
+            Chip(ui, "错题本", false, hapticsOn(data)) {
+                holder.wordbookTab = "wrong"; holder.screen = "wordbook"; holder.bump() }
+            Chip(ui, "收藏", false, hapticsOn(data)) {
+                holder.wordbookTab = "favorite"; holder.screen = "wordbook"; holder.bump() }
+        }
         Spacer(Modifier.height(16.dp))
         LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp, hapticsOn = hapticsOn(data),
             onClick = { holder.screen = "settings"; holder.bump() }) {

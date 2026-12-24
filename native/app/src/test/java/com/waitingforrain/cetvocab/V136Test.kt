@@ -41,7 +41,7 @@ class V136Test {
         var toggles = 0
         rule.setContent {
             Column(Modifier.fillMaxSize()) {
-                TopBar(Ui(PALETTES[5], true), data, holder, true) { toggles++ }
+                TopBar(Ui(PALETTES[6], true), data, holder, true) { toggles++ }
             }
         }
         rule.waitForIdle()
@@ -88,7 +88,7 @@ class V136Test {
     }
 
     @Test fun pressAndReleaseEveryButtonKind() {
-        val ui = Ui(PALETTES[5], true)
+        val ui = Ui(PALETTES[6], true)
         var primary = 0; var ghost = 0; var circle = 0; var chip = 0; var switch = 0
         rule.setContent {
             Column(Modifier.fillMaxSize()) {

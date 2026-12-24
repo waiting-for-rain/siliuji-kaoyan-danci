@@ -43,7 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
-val PrintFont = FontFamily.Serif // 单词印刷体
+// 冲突标注：新规范要求系统无衬线，用户此前明确定的「单词英文印刷体」保留，
+// 仅用于英文单词本体；其余界面文字均为系统无衬线（默认字体）。
+val PrintFont = FontFamily.Serif
+object AnimState { var on = true } // 设置「动画」总开关，AppRoot 同步
 
 // v1.39 按钮专项（ColorOS 17 流体，CSS 规范原生等效映射）：
 // border-radius 50% 胶囊 / backdrop blur 16px + rgba(255,255,255,0.65) 半透磨砂 /
@@ -78,17 +81,18 @@ object BtnSpec {
 }
 
 data class Ui(val palette: Palette, val dark: Boolean) {
-    val bg = if (dark) Color(0xFF0A0A0E) else Color(palette.bgLight)
-    val ink = if (dark) Color(0xFFF5F5F7) else Color(0xFF111114)
+    val bg = if (dark) Color(0xFF171A1F) else Color(palette.bgLight) // 深色非纯黑深灰
+    val ink = if (dark) Color(0xFFEDEEF0) else Color(0xFF23272E)
     val muted = if (dark) Color(0xFFB4B4BE) else Color(0xFF5F5F68) // v1.38 深色对比达标不发灰
     val accent = Color(if (dark) palette.accentDark else palette.accentLight)
-    val link = if (dark) Color(0xFF8AB4FF) else Color(0xFF3A6FE0) // 柔和低饱和
+    val link = if (dark) Color(0xFF9DBBD6) else Color(0xFF4E7296) // 柔和静谧蓝
     val card = if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.72f)
     val cardSolid = if (dark) Color(0xFF1C1C22) else Color.White
     val glassEdge = if (dark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f)
     val divider = if (dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f)
-    val danger = Color(0xFFD9534F)
-    val green = Color(0xFF3FAE5A)
+    val danger = Color(0xFFC46A5E) // 莫兰迪浅橙红，状态标记不刺眼
+    val green = Color(0xFF7FA98C) // 莫兰迪浅绿
+    val orange = Color(0xFFD9A066) // 莫兰迪浅橙
     fun glassBrush(): Brush = Brush.linearGradient(listOf(
         if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.88f),
         if (dark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.55f)))
@@ -120,9 +124,9 @@ data class Ui(val palette: Palette, val dark: Boolean) {
                 Color(0xFF12141C).copy(alpha = if (primary) 0.86f else 0.66f)))
         } else {
             Brush.verticalGradient(listOf(
-                Color.White.copy(alpha = minOf(base + 0.14f, 0.86f)),
-                Color.White.copy(alpha = base),
-                Color(0xFFF4F6FB).copy(alpha = base * 0.92f)))
+                (if (primary) Color(0xFFF2F6FA) else Color.White).copy(alpha = minOf(base + 0.14f, 0.86f)),
+                (if (primary) Color(0xFFE3ECF4) else Color.White).copy(alpha = base),
+                Color(0xFFF4F6FB).copy(alpha = base * 0.92f))) // 主按钮悬浮柔和静谧蓝渐变
         }
     }
     // 主按钮淡蓝凝光层（叠在玻璃面上，极淡，不抢文字）
@@ -221,7 +225,7 @@ fun LiquidSurface(
     var sizePx by remember { mutableStateOf(Offset(1f, 1f)) }
     // ColorOS 17 柔性反馈（公开拆解+视频反推，非官方参数）：按下零延迟快响应，
     // 松手快速回弹带轻微过冲；形变绑触点轨迹与速度/惯性，慢拖有阻力、快甩更活。
-    val press by animateFloatAsState(if (pressed) 1f else 0f,
+    val press by animateFloatAsState(if (pressed && AnimState.on) 1f else 0f,
         if (pressed) spring(dampingRatio = 0.86f, stiffness = 950f)
         else spring(dampingRatio = 0.62f, stiffness = 520f), label = "press")
     val dragAnim by animateOffsetAsState(if (pressed) drag else Offset.Zero,
@@ -246,10 +250,10 @@ fun LiquidSurface(
                 scaleX = squeeze + abs(nx) * 0.045f * press
                 scaleY = squeeze + abs(ny) * 0.038f * press
                 translationX = nx * 7f * press
-                translationY = ny * 5f * press
+                translationY = ny * 5f * press + 2f * press // 按压下沉
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
                     0.5f - nx * 0.38f, 0.5f - ny * 0.38f)
-                alpha = if (enabled) 1f else 0.45f
+                alpha = if (!enabled) 0.45f else 1f - 0.06f * press // 按压轻微虚化近似
             }
             // 真玻璃面（镜面顶边/斜反光/折射底边/内发光）；语义色只作薄 tint
             .trueGlass(ui, radius, selected, press, kind, capsule)
@@ -319,7 +323,7 @@ fun Badge(ui: Ui, text: String, color: Color = ui.accent, filled: Boolean = fals
     }
 }
 fun freqColor(freq: Int): Color = when {
-    freq >= 200 -> Color(0xFFC0392B); freq >= 40 -> Color(0xFFE57373); else -> Color(0xFF8A8A93) }
+    freq >= 200 -> Color(0xFFB45F52); freq >= 40 -> Color(0xFFC98A6B); else -> Color(0xFF8A9299) }
 
 @Composable
 fun ExamBadges(ui: Ui, data: AppData, word: String) {

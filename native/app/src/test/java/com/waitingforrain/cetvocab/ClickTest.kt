@@ -26,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ClickTest {
     @get:Rule val rule = createComposeRule()
-    private val ui = Ui(PALETTES[5], false)
+    private val ui = Ui(PALETTES[6], false)
 
     @Test fun liquidSurfaceClick() {
         var clicks = 0
