@@ -203,8 +203,11 @@ object ListenAudio {
     var playing = false; private set
     var progress = 0f; private set // 0..1（TTS 为估算）
     var label = ""; private set
+    var currentKey = ""; private set // 当前播放条目标识，控件据此判断是续播还是新播
     private var player: MediaPlayer? = null
     private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingSpeak: (() -> Unit)? = null
     private var gen = 0
     private var startedAt = 0L; private var estMs = 1L; private var pausedAt = 0L
     private var lastText = ""; private var lastType = 2
@@ -232,45 +235,100 @@ object ListenAudio {
     fun cachedCount(ctx: Context): Int =
         File(ctx.filesDir, "listening-cache").listFiles()?.count { it.length() > 1024 } ?: 0
 
+    // TTS 初始化是异步的：旧版创建后立刻 speak()，引擎未就绪时朗读被直接丢弃
+    // （真机「除短句外全没声音」主因之一：先点的板块全丢，短句时引擎已就绪）。
+    // 现就绪前排队最新一条，onInit 成功后立刻播。
     private fun ensureTts(ctx: Context) {
-        if (tts == null) tts = TextToSpeech(ctx.applicationContext) { }
+        if (tts == null) tts = TextToSpeech(ctx.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                ttsReady = true
+                val p = pendingSpeak; pendingSpeak = null; p?.invoke()
+            }
+        }
+    }
+    // 长文分段：单条 utterance 过长会被引擎拒绝/截断，按句切成 ≤450 字小段排队朗读
+    fun chunkText(text: String, maxLen: Int = 450): List<String> {
+        val clean = text.replace(Regex("\\*\\*"), "").trim()
+        if (clean.length <= maxLen) return listOf(clean)
+        val parts = clean.split(Regex("(?<=[.!?。！？])\\s+")).filter { it.isNotBlank() }
+        val out = ArrayList<String>(); var cur = ""
+        for (part in parts) {
+            var rest = part
+            while (rest.length > maxLen) {
+                if (cur.isNotEmpty()) { out.add(cur); cur = "" }
+                out.add(rest.substring(0, maxLen)); rest = rest.substring(maxLen)
+            }
+            if (cur.length + rest.length + 1 > maxLen) { out.add(cur); cur = rest }
+            else cur = if (cur.isEmpty()) rest else "$cur $rest"
+        }
+        if (cur.isNotBlank()) out.add(cur)
+        return out.ifEmpty { listOf(clean) }
     }
     fun playWord(ctx: Context, word: String, type: Int, done: () -> Unit = {}) {
-        stopInternal(); val g = ++gen; label = word; onDone = done
+        stopInternal(); val g = ++gen; label = word; currentKey = "word:$word"; onDone = done
         val mp = MediaPlayer(); player = mp
+        var prepared = false; var fellBack = false
+        fun fallback() {
+            if (fellBack || g != gen) return; fellBack = true
+            try { mp.release() } catch (e: Exception) { }
+            if (player === mp) player = null
+            speak(ctx, word, type, done)
+        }
         try {
+            mp.setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
             val cached = cacheFile(ctx, word, type)
             if (cached.length() > 1024) mp.setDataSource(cached.absolutePath)
             else mp.setDataSource("https://dict.youdao.com/dictvoice?audio=" +
                 URLEncoder.encode(word, "UTF-8") + "&type=" + type)
             mp.setOnPreparedListener { if (g == gen) {
+                prepared = true
                 try { it.playbackParams = it.playbackParams.setSpeed(speed) } catch (e: Exception) { }
                 estMs = max(1, it.duration).toLong(); startedAt = System.currentTimeMillis()
                 playing = true; it.start() } }
             mp.setOnCompletionListener { if (g == gen) { playing = false; progress = 1f; done() } }
-            mp.setOnErrorListener { _, _, _ -> if (g == gen) speak(ctx, word, type, done); true }
+            mp.setOnErrorListener { _, _, _ -> fallback(); true }
             mp.prepareAsync()
-        } catch (e: Exception) { speak(ctx, word, type, done) }
+            // 有道音频加载超时兜底：旧版 prepare 卡住时既不报错也不出声，
+            // 4 秒未就绪直接切设备 TTS（与短句同一条已验证路径）
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (!prepared && g == gen) fallback() }, 4000)
+        } catch (e: Exception) { fallback() }
     }
     fun speak(ctx: Context, text: String, type: Int, done: () -> Unit = {}) {
-        stopInternal(); val g = ++gen; label = text; lastText = text; lastType = type; onDone = done
+        stopInternal(); val g = ++gen; label = text; currentKey = "tts:$text"
+        lastText = text; lastType = type; onDone = done
         ensureTts(ctx)
         estMs = max(800L, (text.length * 62L / speed).toLong())
         startedAt = System.currentTimeMillis(); playing = true; progress = 0f
-        try {
-            tts?.language = if (type == 1) java.util.Locale.UK else java.util.Locale.US
-            tts?.setSpeechRate(speed)
-            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) { }
-                override fun onDone(id: String?) {
-                    Handler(Looper.getMainLooper()).post {
-                        if (g == gen) { playing = false; progress = 1f; done() } } }
-                @Deprecated("deprecated") override fun onError(id: String?) {
-                    Handler(Looper.getMainLooper()).post {
-                        if (g == gen) { playing = false; done() } } }
-            })
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "listen-$g")
-        } catch (e: Exception) { playing = false; done() }
+        fun doSpeak() {
+            if (g != gen) return
+            try {
+                val loc = if (type == 1) java.util.Locale.UK else java.util.Locale.US
+                val r = tts?.setLanguage(loc)
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                    tts?.language = java.util.Locale.ENGLISH
+                tts?.setSpeechRate(speed)
+                val chunks = chunkText(text)
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) { }
+                    override fun onDone(id: String?) {
+                        if (id == "listen-$g-${chunks.size - 1}")
+                            Handler(Looper.getMainLooper()).post {
+                                if (g == gen) { playing = false; progress = 1f; done() } } }
+                    @Deprecated("deprecated") override fun onError(id: String?) {
+                        Handler(Looper.getMainLooper()).post {
+                            if (g == gen) { playing = false; done() } } }
+                })
+                chunks.forEachIndexed { i, chunk ->
+                    tts?.speak(chunk,
+                        if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
+                        null, "listen-$g-$i")
+                }
+            } catch (e: Exception) { playing = false; done() }
+        }
+        if (ttsReady) doSpeak() else pendingSpeak = { doSpeak() }
     }
     fun tick(): Float {
         val mp = player
@@ -285,7 +343,7 @@ object ListenAudio {
     fun pause() {
         try { player?.pause() } catch (e: Exception) { }
         try { tts?.stop() } catch (e: Exception) { } // TTS 无暂停：停在当前估算进度，继续时从该处重读
-        pausedAt = System.currentTimeMillis(); playing = false
+        pendingSpeak = null; pausedAt = System.currentTimeMillis(); playing = false
     }
     fun resume(ctx: Context) {
         val mp = player
@@ -315,7 +373,7 @@ object ListenAudio {
         try { tts?.stop() } catch (e: Exception) { }
         playing = false
     }
-    fun stop() { gen++; stopInternal(); progress = 0f; label = "" }
+    fun stop() { gen++; pendingSpeak = null; stopInternal(); progress = 0f; label = ""; currentKey = "" }
 }
 
 // ---------- 泛听前台播放（不允许后台播放，2026-12-26 用户定）----------
@@ -414,7 +472,7 @@ fun Waveform(ui: Ui, playing: Boolean, waveOn: Boolean) {
 @Composable
 fun ListenControls(ui: Ui, data: AppData, holder: Holder,
                    onPlay: () -> Unit, onNext: (() -> Unit)? = null,
-                   onPrev: (() -> Unit)? = null) {
+                   onPrev: (() -> Unit)? = null, playKey: String = "") {
     val ctx = LocalContext.current
     var frac by remember { mutableFloatStateOf(0f) }
     var playingUi by remember { mutableStateOf(false) }
@@ -445,7 +503,8 @@ fun ListenControls(ui: Ui, data: AppData, holder: Holder,
             else Spacer(Modifier.width(48.dp))
             CircleBtn(ui, if (playingUi) "⏸" else "▶", 64, hapticsOn(data)) {
                 if (playingUi) ListenAudio.pause()
-                else if (ListenAudio.label.isNotEmpty() && ListenAudio.progress in 0.01f..0.98f)
+                else if (playKey.isNotEmpty() && ListenAudio.currentKey == playKey &&
+                    ListenAudio.progress in 0.01f..0.98f)
                     ListenAudio.resume(ctx)
                 else onPlay()
                 holder.bump()
@@ -504,7 +563,7 @@ fun ListeningHome(ui: Ui, data: AppData, holder: Holder) {
     val st = data.listenStatsToday()
     var goalEdit by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, "听力训练")
         Text("由易到难：单词听音 → 短句 → 篇章 → 泛听。答错和陌生词会自动进生词本复习队列。",
@@ -568,9 +627,11 @@ fun ListeningHome(ui: Ui, data: AppData, holder: Holder) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) {
             Chip(ui, "只刷听力错题（${data.listenWrongWords().size}）", false, hapticsOn(data)) {
-                holder.startListening("word", "identify", "wrong", false) }
-            Chip(ui, if (downloading) "缓存中…" else "离线缓存单词音频（已缓存 ${ListenAudio.cachedCount(ctx)}）",
+                holder.startListening("word", "identify", "wrong", false) } }
+            Box(Modifier.weight(1f)) {
+            Chip(ui, if (downloading) "缓存中…" else "缓存单词音频（${ListenAudio.cachedCount(ctx)}）",
                 false, hapticsOn(data)) {
                 if (!downloading) {
                     downloading = true
@@ -583,7 +644,7 @@ fun ListeningHome(ui: Ui, data: AppData, holder: Holder) {
                         downloading = false
                         holder.showToast("已缓存 $ok 个单词音频，可离线听")
                     }
-                } }
+                } } }
         }
         SectionTitle(ui, "最近听力记录", hapticsOn = hapticsOn(data))
         val hist = data.listenHistory().take(8)
@@ -619,7 +680,7 @@ fun ListeningSelect(ui: Ui, data: AppData, holder: Holder) {
     var mode by remember { mutableStateOf(
         if (kind == "sentence") "blind" else "identify") }
     var category by remember { mutableStateOf("short") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, when (kind) {
             "sentence" -> "短句训练"; "passage" -> "篇章练习"; else -> "单词听音" }) {
@@ -721,10 +782,19 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
         if (ok) { s.correct++; data.markListenKnown(e) }
         else { s.wrongWords.add(e.word); data.markListenWrong(e) }
         holder.bump()
-        if (data.listenAutoNext()) scope.launch {
-            delay(data.listenIntervalSec() * 1000L); holder.nextListen() }
+        // 答对自动下一题（2026-12-26 用户定，全部答题模式）：短暂显示正确反馈后
+        // 自动进入，最后一题进小结；答错保留讲解、手动下一题。
+        // 防连点：记录当题序号，期间手动跳题/换题后旧计时作废，不重复跳。
+        if (ok) {
+            val atIdx = s.idx
+            scope.launch {
+                delay(750)
+                if (holder.listen === s && s.idx == atIdx && s.judged == true)
+                    holder.nextListen()
+            }
+        }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)
         .pointerInput(s.idx) {
             detectHorizontalDragGestures { _, amount ->
@@ -743,6 +813,7 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
                 holder.finishListening() }
         } else {
             ListenControls(ui, data, holder, onPlay = { playCurrent() },
+                playKey = if (s.kind == "sentence") "tts:${entry.example}" else "word:${entry.word}",
                 onNext = { holder.nextListen() },
                 onPrev = if (s.idx > 0) ({ s.idx--; s.resetItem(); holder.bump() }) else null)
             Spacer(Modifier.height(18.dp))
@@ -1024,7 +1095,23 @@ fun ListeningPassageScreen(ui: Ui, data: AppData, holder: Holder) {
                         val picked = ps.answers[qi] == opt
                         LiquidSurface(ui, Modifier.fillMaxWidth().padding(bottom = 8.dp),
                             radius = 999.dp, selected = picked, hapticsOn = hapticsOn(data),
-                            onClick = { if (!ps.submitted) { ps.answers[qi] = opt; holder.bump() } }) {
+                            onClick = { if (!ps.submitted && ps.answers[qi] != opt) {
+                                ps.answers[qi] = opt; holder.bump()
+                                // 篇章答对自动推进：全部题目答完且全对时短暂反馈后
+                                // 自动提交进复盘；有错题保留手动提交看讲解
+                                if (ps.answers.size == p.questions.size &&
+                                    p.questions.indices.all { ps.answers[it] == p.questions[it].answer }) {
+                                    val scope2 = kotlinx.coroutines.CoroutineScope(
+                                        kotlinx.coroutines.Dispatchers.Main)
+                                    scope2.launch {
+                                        delay(750)
+                                        if (!ps.submitted && holder.passage === ps) {
+                                            submitPassage(data, holder)
+                                            holder.screen = "listenReview"; holder.bump()
+                                        }
+                                    }
+                                }
+                            } }) {
                             Text(opt + when { ps.submitted && opt == q.answer -> "  ✓"
                                     ps.submitted && picked && opt != q.answer -> "  ✕"; else -> "" },
                                 fontSize = 15.sp, color = ui.buttonInk,
@@ -1069,7 +1156,7 @@ fun ListeningPassageScreen(ui: Ui, data: AppData, holder: Holder) {
                 Chip(ui, "反复重放整篇", false, hapticsOn(data)) { playAll() }
             }
             Spacer(Modifier.height(6.dp))
-            ListenControls(ui, data, holder, onPlay = { playAll() })
+            ListenControls(ui, data, holder, onPlay = { playAll() }, playKey = "tts:${p.sentences.joinToString(" ")}")
         }
     }
 }
@@ -1078,7 +1165,7 @@ fun ListeningPassageScreen(ui: Ui, data: AppData, holder: Holder) {
 @Composable
 fun ListeningReview(ui: Ui, data: AppData, holder: Holder) {
     val s = holder.listen; val ps = holder.passage
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, "听力复盘") {
             holder.screen = "main"; holder.tab = "listen"; holder.bump() }
@@ -1157,7 +1244,7 @@ fun ListeningAmbient(ui: Ui, data: AppData, holder: Holder) {
         AmbientQueue.index = 0
         AmbientQueue.speed = data.listenSpeed(); AmbientQueue.type = data.listenAccent()
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, "泛听磨耳朵") {
             holder.screen = "main"; holder.tab = "listen"; holder.bump() }

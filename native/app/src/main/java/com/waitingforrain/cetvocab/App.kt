@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.border
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -305,7 +306,7 @@ fun TopBar(ui: Ui, data: AppData, holder: Holder, dark: Boolean, onToggleDark: (
                 Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
                     FlameGraphic(flameLevel(data.streak()), 26, data.streak(), ui.dark)
-                    Text("连续打卡 ${data.streak()} 天", fontSize = 14.sp, color = ui.buttonInk,
+                    Text("打卡 ${data.streak()} 天", fontSize = 13.sp, color = ui.buttonInk,
                         maxLines = 1, softWrap = false,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
@@ -338,10 +339,74 @@ fun TopBar(ui: Ui, data: AppData, holder: Holder, dark: Boolean, onToggleDark: (
     }
 }
 
+
+// 底栏矢量图标：今日=日历格、刷题=铅笔、听力=耳机、词库=书、我的=人像
+// 统一 22dp 画布、1.8dp 线宽、选中加粗，替代旧文字字形/emoji 混排
+@Composable
+fun DockIcon(id: String, color: Color, selected: Boolean, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(22.dp)) {
+        val w = size.width; val h = size.height
+        val sw = (if (selected) 2.1f else 1.7f) * density
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = sw, cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(color, androidx.compose.ui.geometry.Offset(w * x1, h * y1),
+                androidx.compose.ui.geometry.Offset(w * x2, h * y2), sw,
+                androidx.compose.ui.graphics.StrokeCap.Round)
+        when (id) {
+            "today" -> {
+                drawRoundRect(color, androidx.compose.ui.geometry.Offset(w * .14f, h * .20f),
+                    androidx.compose.ui.geometry.Size(w * .72f, h * .66f),
+                    androidx.compose.ui.geometry.CornerRadius(w * .10f), style = stroke)
+                line(.14f, .38f, .86f, .38f); line(.32f, .12f, .32f, .28f); line(.68f, .12f, .68f, .28f)
+                drawCircle(color, w * .055f, androidx.compose.ui.geometry.Offset(w * .50f, h * .60f))
+            }
+            "quiz" -> {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * .68f, h * .14f); lineTo(w * .86f, h * .32f)
+                    lineTo(w * .38f, h * .80f); lineTo(w * .16f, h * .86f)
+                    lineTo(w * .22f, h * .62f); close() }
+                drawPath(p, color, style = stroke); line(.60f, .22f, .78f, .40f)
+            }
+            "listen" -> {
+                drawArc(color, 180f, 180f, false,
+                    androidx.compose.ui.geometry.Offset(w * .16f, h * .14f),
+                    androidx.compose.ui.geometry.Size(w * .68f, h * .62f), style = stroke)
+                drawRoundRect(color, androidx.compose.ui.geometry.Offset(w * .10f, h * .48f),
+                    androidx.compose.ui.geometry.Size(w * .18f, h * .34f),
+                    androidx.compose.ui.geometry.CornerRadius(w * .08f), style = stroke)
+                drawRoundRect(color, androidx.compose.ui.geometry.Offset(w * .72f, h * .48f),
+                    androidx.compose.ui.geometry.Size(w * .18f, h * .34f),
+                    androidx.compose.ui.geometry.CornerRadius(w * .08f), style = stroke)
+            }
+            "bank" -> {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * .50f, h * .24f)
+                    cubicTo(w * .36f, h * .14f, w * .22f, h * .14f, w * .14f, h * .18f)
+                    lineTo(w * .14f, h * .82f)
+                    cubicTo(w * .26f, h * .76f, w * .38f, h * .76f, w * .50f, h * .84f)
+                    cubicTo(w * .62f, h * .76f, w * .74f, h * .76f, w * .86f, h * .82f)
+                    lineTo(w * .86f, h * .18f)
+                    cubicTo(w * .78f, h * .14f, w * .64f, h * .14f, w * .50f, h * .24f)
+                    close() }
+                drawPath(p, color, style = stroke); line(.50f, .24f, .50f, .84f)
+            }
+            else -> {
+                drawCircle(color, w * .17f, androidx.compose.ui.geometry.Offset(w * .50f, h * .32f),
+                    style = stroke)
+                drawArc(color, 200f, 140f, false,
+                    androidx.compose.ui.geometry.Offset(w * .18f, h * .52f),
+                    androidx.compose.ui.geometry.Size(w * .64f, h * .52f), style = stroke)
+            }
+        }
+    }
+}
+
 @Composable
 fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
     val tabs = listOf("today" to "今日", "quiz" to "刷题", "listen" to "听力", "bank" to "词库", "me" to "我的")
-    val icons = listOf("▦", "✎", "🎧", "▤", "◉")
+    // 底栏图标为 Canvas 矢量绘制（统一线宽/对位），不再用文字字形与 emoji 混排
     val selected = tabs.indexOfFirst { it.first == holder.tab }.coerceAtLeast(0)
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragVel by remember { mutableFloatStateOf(0f) }
@@ -418,10 +483,8 @@ fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
                         val prox = 1f - (kotlin.math.abs(indicatorX / stepPx - i)
                             .coerceIn(0f, 1f))
                         val lens = 1f + prox * prox * 0.16f
-                        Text(icons[i], fontSize = 19.sp,
-                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                            color = if (sel) ui.link else ui.buttonMuted,
-                            modifier = Modifier.graphicsLayerScale(lens))
+                        DockIcon(id, if (sel) ui.link else ui.buttonMuted, sel,
+                            Modifier.graphicsLayerScale(lens))
                         Text(label, fontSize = 11.sp,
                             fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                             color = if (sel) ui.link else ui.buttonMuted)
@@ -483,7 +546,7 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
             val note = checkUpstream(data, false)
             withContext(Dispatchers.Main) { holder.netNote = note; holder.bump() } }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, "今日")
         // 查词入口
@@ -593,7 +656,7 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
 
 @Composable
 fun BankScreen(ui: Ui, data: AppData, holder: Holder) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, "词库")
         Text("点卡片看词表，点「背这个词库」切换正在背的词库。英汉词典可查 $DICT_WORD_COUNT 词。",
@@ -663,7 +726,7 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
     val filtered = words.filter { w ->
         (holder.bankFilter == "全部" || status(w) == holder.bankFilter) &&
         (q.isEmpty() || w.word.lowercase().contains(q) || w.meaning.contains(holder.bankQuery.trim())) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, bank.name) {
             holder.screen = "main"; holder.tab = "bank"; holder.bump() }
@@ -738,7 +801,7 @@ fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
     val weekTotal = (0..6).sumOf { off ->
         val o = data.state.getJSONObject("days").optJSONObject(todayStr(-off))
         (o?.optInt("newDone") ?: 0) + (o?.optInt("reviewDone") ?: 0) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("我的", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = ui.ink,

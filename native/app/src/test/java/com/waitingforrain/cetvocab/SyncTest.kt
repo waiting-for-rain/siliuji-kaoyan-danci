@@ -70,6 +70,19 @@ class SyncTest {
         assertTrue(data.peek("abandon")!!.optBoolean("seen"))
     }
 
+    @Test fun signinUsesUsernameFieldAndErrorMapping() {
+        // 官方协议字段是 username（可填邮箱），旧版误传 email 导致真机登录失败
+        val body = JSONObject(CloudSync.signinBody(" a@b.com ", "pw123456"))
+        assertEquals("a@b.com", body.optString("username"))
+        assertFalse(body.has("email"))
+        val wrong = CloudSync.authErrorMessage(400,
+            "{\"code\":\"INVALID_USERNAME_OR_PASSWORD\",\"error_description\":\"Username or password incorrect.\"}")
+        assertTrue(wrong.contains("账号不存在或密码不对"))
+        val verify = CloudSync.authErrorMessage(400,
+            "{\"code\":\"INVALID_ARGUMENT\",\"error_description\":\"verification_token required\"}")
+        assertTrue(verify.contains("验证码") || verify.contains("参数不对"))
+    }
+
     @Test fun mePageSyncSectionClicks() {
         holder.screen = "main"; holder.tab = "me"
         rule.mainClock.autoAdvance = false

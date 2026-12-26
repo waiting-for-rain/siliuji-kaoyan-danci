@@ -121,6 +121,34 @@ class NavAmbientTest {
         assertFalse(ListenAudio.playing)
     }
 
+    @Test fun chunkTextSplitsLongPassage() {
+        val long = (1..30).joinToString(" ") { "This is sentence number $it for listening practice today." }
+        val chunks = ListenAudio.chunkText(long)
+        assertTrue(chunks.size > 1)
+        assertTrue(chunks.all { it.length <= 450 })
+        assertEquals(listOf("Hello world."), ListenAudio.chunkText("Hello world."))
+    }
+
+    @Test fun correctAnswerAutoAdvancesWrongStays() {
+        data.prefs.put("cet-autoplay", "off")
+        val entries = data.words().take(3)
+        val session = ListenSession("word", "identify", "单词听音", entries)
+        holder.listen = session; holder.screen = "listenPractice"
+        rule.mainClock.autoAdvance = false
+        rule.setContent { AppRoot(data, holder, true) {} }
+        rule.mainClock.advanceTimeBy(1200)
+        // 答对：短暂反馈后自动下一题，不用再点按钮
+        rule.onNodeWithText(entries[0].word).performClick()
+        rule.mainClock.advanceTimeBy(900)
+        assertEquals(1, session.idx)
+        // 答错：停留讲解，不自动跳
+        val wrongOpt = session.optionsFor(data, entries[1]).first { it != entries[1].word }
+        rule.onNodeWithText(wrongOpt).performClick()
+        rule.mainClock.advanceTimeBy(1500)
+        assertEquals(1, session.idx)
+        assertEquals(false, session.judged)
+    }
+
     @Test fun ambientPageHasNoBackgroundPlaybackWording() {
         holder.screen = "listenAmbient"
         rule.mainClock.autoAdvance = false

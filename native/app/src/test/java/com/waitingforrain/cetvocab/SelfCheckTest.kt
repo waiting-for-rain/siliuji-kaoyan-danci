@@ -68,7 +68,7 @@ class SelfCheckTest {
         assertState("切回四级", data.currentBank().level == "cet4")
         rule.onNodeWithTag("circle-☾").performClick(); rule.waitForIdle()
         assertState("深浅色切换回调", darkToggles == 1)
-        clickText("连续打卡 0 天")
+        clickText("打卡 0 天")
         assertState("进火苗等级", holder.screen == "flameLevels")
         rule.onNodeWithTag("circle-‹").performClick(); rule.waitForIdle()
         assertState("火苗页返回我的", holder.screen == "main" && holder.tab == "me")

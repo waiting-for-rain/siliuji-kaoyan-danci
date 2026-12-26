@@ -51,6 +51,7 @@ fun fmtSyncTime(ms: Long): String =
 fun AppData.buildBackupPayload(): JSONObject {
     val safePrefs = JSONObject(prefs.toString())
     safePrefs.remove("cet-sync-token")    // 登录令牌不进备份/云端
+    safePrefs.remove("cet-device-id")     // 本机设备标识不进备份/云端
     return JSONObject()
         .put("app", "my-cet-vocab").put("version", 1)
         .put("exportedAt", System.currentTimeMillis())
@@ -141,13 +142,13 @@ fun AppData.mergeBackupPayload(payload: JSONObject): String? {
         if (bankById(srcState.optString("bankId")) != null)
             state.put("bankId", srcState.optString("bankId"))
         for (k in srcPrefs.keyList()) {
-            if (k == "cet-sync-token") continue
+            if (k == "cet-sync-token" || k == "cet-device-id") continue
             prefs.put(k, srcPrefs.opt(k))
         }
     } else {
         // 本地较新：只补本地缺失的设置键
         for (k in srcPrefs.keyList()) {
-            if (k == "cet-sync-token") continue
+            if (k == "cet-sync-token" || k == "cet-device-id") continue
             if (prefs.optString(k).isEmpty()) prefs.put(k, srcPrefs.opt(k))
         }
     }
@@ -168,25 +169,67 @@ fun AppData.importBackupJson(text: String): String? = try {
 object CloudSync {
     private fun unconfigured() =
         "尚未配置腾讯云开发 CloudBase：需先实名领免费环境并注入环境 ID，见同步指引。"
+    // 官方 HTTP API：POST /auth/v1/signin 的字段是 username/password
+    // （username 可填邮箱），不是 email；请求头带 x-device-id（本机缓存）。
+    // 2026-12-26 真机登录失败根因即旧版误传 email，服务器回 INVALID_ARGUMENT。
+    fun signinBody(email: String, password: String): String =
+        JSONObject().put("username", email.trim()).put("password", password).toString()
+    private fun deviceId(data: AppData): String {
+        var id = data.prefs.optString("cet-device-id")
+        if (id.isBlank()) {
+            id = java.util.UUID.randomUUID().toString()
+            data.prefs.put("cet-device-id", id); data.save()
+        }
+        return id
+    }
+    // 把服务器错误码翻成用户能懂的话，不再一律「邮箱或密码不对」
+    fun authErrorMessage(status: Int, body: String): String {
+        val obj = try { JSONObject(body) } catch (e: Exception) { JSONObject() }
+        val code = obj.optString("code").ifEmpty { obj.optString("error") }
+        val desc = obj.optString("error_description").ifEmpty { obj.optString("message") }
+        val hint = when {
+            code.contains("INVALID_USERNAME_OR_PASSWORD") || code.contains("invalid_username_or_password") ->
+                "账号不存在或密码不对：请确认已在腾讯云控制台建好该邮箱用户，且密码无误"
+            code.contains("USER_NOT_FOUND") || desc.contains("not found", true) ->
+                "这个邮箱还没有账号：请先在腾讯云控制台建用户，再回来登录"
+            code.contains("INVALID_ARGUMENT") ->
+                "请求被服务器拒绝（参数不对），请把这条提示截图反馈"
+            desc.contains("verification", true) || code.contains("VERIFICATION") ->
+                "注册需要邮箱验证码，当前版本请先在腾讯云控制台建用户，再用邮箱登录"
+            desc.contains("disabled", true) || desc.contains("not enabled", true) ||
+                code.contains("PROVIDER") ->
+                "邮箱登录方式未开启：请在腾讯云控制台身份认证里开启邮箱/用户名密码登录"
+            code.contains("ALREADY") || desc.contains("already", true) ->
+                "这个邮箱已经注册过了，直接登录即可"
+            status == 401 || status == 403 -> "服务器拒绝了这次登录（未授权）"
+            status >= 500 -> "腾讯云服务器暂时出错，稍后再试"
+            else -> "服务器返回了未预期的错误"
+        }
+        val detail = listOf(code, desc).filter { it.isNotBlank() }.joinToString("：")
+        return "登录失败：$hint。" + (if (detail.isNotEmpty()) "（$detail）" else "") +
+            "本地数据不受影响。"
+    }
     fun register(data: AppData, email: String, password: String): String {
         if (!data.syncConfigured()) return unconfigured()
-        val resp = Io.postJsonText("${cloudBaseHost()}/auth/v1/signup",
-            JSONObject().put("email", email).put("password", password).toString(),
-            timeoutMs = 15000)
-        return if (resp != null) "注册成功，正在登录…" else "注册失败：邮箱可能已注册或密码太短，本地数据不受影响。"
+        // 官方 signup 只支持邮箱/手机验证码注册（需 verification_token），
+        // 不支持纯邮箱+密码直接注册；不假装注册，明确指引控制台建用户。
+        return "注册需要邮箱验证码，当前版本还没接验证码流程：" +
+            "请先在腾讯云控制台建好该邮箱用户，再点「邮箱登录」。本地数据不受影响。"
     }
     fun login(data: AppData, email: String, password: String): String {
         if (!data.syncConfigured()) return unconfigured()
-        val resp = Io.postJsonText("${cloudBaseHost()}/auth/v1/signin",
-            JSONObject().put("email", email).put("password", password).toString(),
-            timeoutMs = 15000)
-            ?: return "登录失败：邮箱或密码不对，或网络不通，本地数据不受影响。"
-        val obj = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }
+        val res = Io.postJsonFull("${cloudBaseHost()}/auth/v1/signin",
+            signinBody(email, password),
+            mapOf("x-device-id" to deviceId(data)), timeoutMs = 15000)
+            ?: return "登录失败：网络不通或连接超时，请检查网络后重试，本地数据不受影响。"
+        val (status, body) = res
+        if (status !in 200..299) return authErrorMessage(status, body)
+        val obj = try { JSONObject(body) } catch (e: Exception) { JSONObject() }
         val token = obj.optString("access_token").ifEmpty { obj.optString("token") }
         if (token.isBlank()) return "登录失败：服务器未返回令牌，本地数据不受影响。"
-        data.prefs.put("cet-sync-token", token).put("cet-sync-email", email)
+        data.prefs.put("cet-sync-token", token).put("cet-sync-email", email.trim())
         data.save()
-        return "已登录 $email，本地进度保留，正在同步合并…"
+        return "已登录 ${email.trim()}，本地进度保留，正在同步合并…"
     }
     fun logout(data: AppData) {
         data.prefs.remove("cet-sync-token"); data.prefs.remove("cet-sync-email")

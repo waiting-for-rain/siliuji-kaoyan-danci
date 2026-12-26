@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlin.random.Random
 
-const val APP_VERSION = "1.44"
+const val APP_VERSION = "1.45"
 const val DICT_WORD_COUNT = 36976
 const val NTFY_TOPIC = "__NTFY_TOPIC__"
 val INTERVALS = intArrayOf(0, 1, 2, 4, 7, 15, 30)
@@ -100,6 +100,19 @@ object Io {
         headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
         c.outputStream.use { it.write(body.toByteArray()) }
         if (c.responseCode in 200..299) c.inputStream.bufferedReader().readText() else null
+    } catch (e: Exception) { null }
+    // 带状态码与错误体的版本：登录等需要把服务器错误码翻成用户能懂的话
+    fun postJsonFull(url: String, body: String, headers: Map<String, String> = emptyMap(),
+                     timeoutMs: Int = 30000): Pair<Int, String>? = try {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true
+        c.connectTimeout = timeoutMs; c.readTimeout = timeoutMs
+        c.setRequestProperty("Content-Type", "application/json")
+        headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+        c.outputStream.use { it.write(body.toByteArray()) }
+        val code = c.responseCode
+        val stream = if (code in 200..299) c.inputStream else c.errorStream
+        code to (stream?.bufferedReader()?.readText() ?: "")
     } catch (e: Exception) { null }
 }
 

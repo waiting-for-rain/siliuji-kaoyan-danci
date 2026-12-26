@@ -180,13 +180,21 @@ object Audio {
     var rate = 1f // 设置发音语速 // 自检时关闭，避免测试环境联网发音干扰布局时序
     private var player: MediaPlayer? = null
     private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingSpeak: (() -> Unit)? = null
     private var gen = 0
     private var lastKey = ""; private var lastAt = 0L
     fun init(ctx: Context) {
-        if (tts == null) tts = TextToSpeech(ctx.applicationContext) { }
+        // TTS 异步初始化：就绪前排队最新一条，避免首播被丢弃无声
+        if (tts == null) tts = TextToSpeech(ctx.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                ttsReady = true
+                val p = pendingSpeak; pendingSpeak = null; p?.invoke()
+            }
+        }
     }
     fun stop() {
-        gen++
+        gen++; pendingSpeak = null
         try { player?.stop() } catch (e: Exception) { }
         try { player?.release() } catch (e: Exception) { }
         player = null
@@ -229,11 +237,19 @@ object Audio {
     }
     private fun speak(ctx: Context, word: String, type: Int) {
         init(ctx)
-        try {
-            tts?.language = if (type == 1) java.util.Locale.UK else java.util.Locale.US
-            tts?.setSpeechRate(rate)
-            tts?.speak(word, TextToSpeech.QUEUE_FLUSH, null, "w")
-        } catch (e: Exception) { }
+        val g = gen
+        fun doSpeak() {
+            if (g != gen) return
+            try {
+                val loc = if (type == 1) java.util.Locale.UK else java.util.Locale.US
+                val r = tts?.setLanguage(loc)
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                    tts?.language = java.util.Locale.ENGLISH
+                tts?.setSpeechRate(rate)
+                tts?.speak(word, TextToSpeech.QUEUE_FLUSH, null, "w")
+            } catch (e: Exception) { }
+        }
+        if (ttsReady) doSpeak() else pendingSpeak = { doSpeak() }
     }
 }
 
