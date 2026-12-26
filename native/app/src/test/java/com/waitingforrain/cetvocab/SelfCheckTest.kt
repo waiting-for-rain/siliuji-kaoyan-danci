@@ -196,7 +196,8 @@ class SelfCheckTest {
         clickText("我的")
         assertState("我的页", holder.tab == "me")
         clickText("调整")
-        // 目标滚轮保存
+        // 目标滚轮保存（先多滚一点，让按钮避开居中底栏胶囊再点，如真机操作）
+        rule.onAllNodes(hasScrollAction())[0].performTouchInput { swipeUp() }; rule.waitForIdle()
         clickText("保存目标")
         assertState("目标已保存", data.targetsNew() in 5..100)
         rule.onAllNodes(hasScrollAction())[0].performTouchInput { swipeUp() }; rule.waitForIdle()

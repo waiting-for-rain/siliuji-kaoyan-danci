@@ -31,7 +31,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 // ===== 总规范补齐（先出图不打版）：词书派生 / 范围 / 模式 / 设置 / 生词错题收藏 /
-// 统计 / 复习列表 / 导出 / 豆包 AI。数据诚实：高频与真题词由现有 examfreq.json
+// 统计 / 复习列表 / 导出。数据诚实：高频与真题词由现有 examfreq.json
 // 考频派生并在界面标注口径；词根词缀/易混无真实数据不编造（见 Detail）。
 // 进度零丢失：派生词书共用来源词库的 progKey 与当日分账，切换不丢进度；
 // 自定义词本用新增 progress.custom 与 state.customWords，旧存档缺字段自动补。
@@ -127,7 +127,6 @@ fun AppData.themeMode(): String = prefs.optString("cet-theme-mode").ifEmpty {
 fun AppData.speechRate(): Float = prefs.optString("cet-speech-rate").toFloatOrNull()?.coerceIn(0.5f, 1.6f) ?: 1f
 fun AppData.autoPlay(): Boolean = prefs.optString("cet-autoplay") != "off"
 fun AppData.animOn(): Boolean = prefs.optString("cet-anim") != "off"
-fun AppData.flipAnimOn(): Boolean = animOn() && prefs.optString("cet-flip-anim") != "off"
 fun AppData.learnModePref(): String = prefs.optString("cet-learn-mode").ifEmpty { "card" }
 fun AppData.scopePref(): String = prefs.optString("cet-scope").ifEmpty { "all" }
 fun AppData.reviewFactor(): Float = when (prefs.optString("cet-review-intensity")) {
@@ -201,39 +200,6 @@ fun AppData.stats(): Stats {
         if (p?.optBoolean("seen") == true) dist[p.optInt("stage").coerceIn(0, 6)]++ }
     return Stats(rec.optInt("newDone"), rec.optInt("reviewDone"), c[4], c[1], c[0], c[2], c[3],
         streak(), qt, qc, dist.toList())
-}
-
-// ===== 豆包大模型（用户自填密钥，本地 prefs 保存，不进仓库；未填如实提示）=====
-object Doubao {
-    const val ENDPOINT = "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
-    fun configured(data: AppData) =
-        data.prefs.optString("cet-doubao-key").isNotBlank() &&
-        data.prefs.optString("cet-doubao-model").isNotBlank()
-    fun buildBody(model: String, prompt: String): String = JSONObject()
-        .put("model", model)
-        .put("messages", JSONArray()
-            .put(JSONObject().put("role", "system")
-                .put("content", "你是大学英语四六级助教，回答简洁准确，不确定的内容明确说明。"))
-            .put(JSONObject().put("role", "user").put("content", prompt)))
-        .put("temperature", 0.4).toString()
-    fun parse(text: String?): String? = try {
-        if (text == null) null else JSONObject(text).optJSONArray("choices")
-            ?.optJSONObject(0)?.optJSONObject("message")?.optString("content")
-            ?.takeIf { it.isNotBlank() }
-    } catch (e: Exception) { null }
-    fun promptFor(kind: String, e: WordEntry): String = when (kind) {
-        "meaning" -> "补充讲解单词 ${e.word}（${e.meaning}）的常考释义与用法，100字内。"
-        "translate" -> "翻译并讲解这个长例句的句子结构：${e.example}"
-        "contrast" -> "辨析 ${e.word} 与容易混淆的词，给出区别和各一个短例句。"
-        else -> "就单词 ${e.word} 向我提一个四六级难度的问题，只出题不给答案。"
-    }
-    fun ask(data: AppData, prompt: String): String {
-        if (!configured(data)) return "尚未配置豆包：请在「设置 · AI 助手」填写自己的 API 密钥与模型/接入点 ID 后再用。"
-        val resp = Io.postJsonText(ENDPOINT,
-            buildBody(data.prefs.optString("cet-doubao-model"), prompt),
-            mapOf("Authorization" to "Bearer " + data.prefs.optString("cet-doubao-key")), 30000)
-        return parse(resp) ?: "豆包请求失败：请检查密钥、模型 ID 与网络后重试。"
-    }
 }
 
 // ===== 页面：词书选择（词库 tab）=====
@@ -408,6 +374,7 @@ fun StatsScreen(ui: Ui, data: AppData, holder: Holder) {
         }
         SectionTitle(ui, "学习量", hapticsOn = hapticsOn(data))
         Last7(ui, data)
+        ListeningStatsSection(ui, data, holder)
         SectionTitle(ui, "艾宾浩斯阶段分布", hapticsOn = hapticsOn(data))
         GlassCard(ui) {
             val maxV = max(1, s.stageDist.max())
@@ -452,7 +419,7 @@ fun WordbookScreen(ui: Ui, data: AppData, holder: Holder) {
             "wrong" -> "背词判错或刷题答错的词，错得多的排前面。"
             "favorite" -> "详情页点「收藏」的词。"
             "custom" -> "自己添加的词，本地保存。"
-            else -> "不认识或模糊的词；到期复习认识后自动移出，也可手动移除。"
+            else -> "不认识的词；到期复习认识后自动移出，也可手动移除。"
         } + " 共 ${entries.size} 词。", color = ui.muted, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
         var importOpen by remember { mutableStateOf(false) }
@@ -567,77 +534,10 @@ fun WordbookScreen(ui: Ui, data: AppData, holder: Holder) {
     }
 }
 
-// ===== AI 助手浮层（详情页轻量入口，不抢主流程）=====
-@Composable
-fun AiSheet(ui: Ui, data: AppData, holder: Holder, entry: WordEntry) {
-    val scope = rememberCoroutineScope()
-    var answer by remember(entry.word) { mutableStateOf("") }
-    BottomSheet(ui, onDismiss = { holder.aiWord = null; holder.bump() }) {
-        Text("AI 助手 · ${entry.word}", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = ui.ink)
-        Spacer(Modifier.height(6.dp))
-        Text(if (Doubao.configured(data)) "豆包大模型 · 密钥只存在本机"
-            else "尚未配置豆包：到「设置 · AI 助手」填自己的 API 密钥与模型 ID 后可用，未填时不会假装能用。",
-            fontSize = 13.sp, color = ui.muted)
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("meaning" to "释义补充", "translate" to "长例句翻译",
-                "contrast" to "易混辨析", "quiz" to "主动提问").forEach { (kind, label) ->
-                Chip(ui, label, false, hapticsOn(data)) {
-                    if (!Doubao.configured(data)) {
-                        holder.aiResult = Doubao.ask(data, ""); holder.bump()
-                    } else {
-                        holder.aiBusy = true; holder.aiResult = ""; holder.bump()
-                        scope.launch {
-                            val r = withContext(Dispatchers.IO) {
-                                Doubao.ask(data, Doubao.promptFor(kind, entry)) }
-                            holder.aiBusy = false; holder.aiResult = r; holder.bump()
-                        }
-                    } } }
-        }
-        Spacer(Modifier.height(14.dp))
-        when {
-            holder.aiBusy -> Row(verticalAlignment = Alignment.CenterVertically) {
-                SoftRing(ui); Spacer(Modifier.width(10.dp))
-                Text("豆包思考中…", color = ui.muted) }
-            holder.aiResult.isNotEmpty() -> GlassCard(ui) {
-                Text(holder.aiResult, fontSize = 15.sp, lineHeight = 22.sp, color = ui.ink) }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.buttonGlass(ui, 999.dp).focusGlow(ui)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                if (answer.isEmpty()) Text("回答它的问题，或追问一句…", color = ui.buttonMuted)
-                BasicTextField(answer, { answer = it }, singleLine = false,
-                    textStyle = TextStyle(color = ui.buttonInk, fontSize = 15.sp),
-                    modifier = Modifier.fillMaxWidth())
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        PrimaryBtn(ui, "发送给豆包", Modifier.fillMaxWidth(),
-            enabled = answer.isNotBlank() && !holder.aiBusy, hapticsOn = hapticsOn(data)) {
-            val q = answer; answer = ""
-            if (!Doubao.configured(data)) { holder.aiResult = Doubao.ask(data, q); holder.bump() }
-            else {
-                holder.aiBusy = true; holder.bump()
-                scope.launch {
-                    val r = withContext(Dispatchers.IO) {
-                        Doubao.ask(data, "关于单词 ${entry.word}（${entry.meaning}）：$q") }
-                    holder.aiBusy = false; holder.aiResult = r; holder.bump()
-                }
-            } }
-        Spacer(Modifier.height(8.dp))
-        GhostBtn(ui, "关闭", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
-            holder.aiWord = null; holder.bump() }
-    }
-}
-
 // ===== 设置新增分区 =====
 @Composable
 fun SettingsSpecSection(ui: Ui, data: AppData, holder: Holder) {
     val ctx = LocalContext.current
-    var keyInput by remember { mutableStateOf(data.prefs.optString("cet-doubao-key")) }
-    var modelInput by remember { mutableStateOf(data.prefs.optString("cet-doubao-model")) }
     fun switchRow(title: String, desc: String, on: Boolean, toggle: () -> Unit) { }
     SectionTitle(ui, "学习与显示", hapticsOn = hapticsOn(data))
     GlassCard(ui) {
@@ -681,19 +581,9 @@ fun SettingsSpecSection(ui: Ui, data: AppData, holder: Holder) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("动画", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
-                Text("翻转/滑动/按压/火苗等全部动效总开关", fontSize = 13.sp, color = ui.muted) }
+                Text("滑动/按压/火苗等全部动效总开关", fontSize = 13.sp, color = ui.muted) }
             SwitchPill(ui, data.animOn(), hapticsOn(data)) {
                 data.prefs.put("cet-anim", if (data.animOn()) "off" else "on")
-                data.save(); holder.bump() }
-        }
-        Spacer(Modifier.height(14.dp)); DividerLine(ui); Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("卡片翻转动画", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
-                Text("背词卡三维翻面；关后直接显示", fontSize = 13.sp, color = ui.muted) }
-            SwitchPill(ui, data.flipAnimOn(), hapticsOn(data)) {
-                data.prefs.put("cet-flip-anim",
-                    if (data.prefs.optString("cet-flip-anim") == "off") "on" else "off")
                 data.save(); holder.bump() }
         }
         Spacer(Modifier.height(14.dp)); DividerLine(ui); Spacer(Modifier.height(14.dp))
@@ -734,48 +624,4 @@ fun SettingsSpecSection(ui: Ui, data: AppData, holder: Holder) {
     }
     SectionTitle(ui, "每日目标", hapticsOn = hapticsOn(data))
     TargetCard(ui, data, holder)
-    SectionTitle(ui, "AI 助手（豆包）", hapticsOn = hapticsOn(data))
-    GlassCard(ui) {
-        Text("密钥由你自己填写，只存在本机，不进仓库、不上传到我们的服务器。" +
-            "模型填豆包方舟的模型名或接入点 ID。未填时详情页 AI 按钮会如实提示未配置。",
-            fontSize = 13.sp, lineHeight = 19.sp, color = ui.muted)
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.buttonGlass(ui, 999.dp).focusGlow(ui)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                if (keyInput.isEmpty()) Text("豆包 API 密钥", color = ui.buttonMuted)
-                BasicTextField(keyInput, { keyInput = it }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    textStyle = TextStyle(color = ui.buttonInk, fontSize = 15.sp),
-                    modifier = Modifier.fillMaxWidth())
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.buttonGlass(ui, 999.dp).focusGlow(ui)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                if (modelInput.isEmpty()) Text("模型名 / 接入点 ID", color = ui.buttonMuted)
-                BasicTextField(modelInput, { modelInput = it }, singleLine = true,
-                    textStyle = TextStyle(color = ui.buttonInk, fontSize = 15.sp),
-                    modifier = Modifier.fillMaxWidth())
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PrimaryBtn(ui, "保存 AI 配置", Modifier.weight(1f), hapticsOn = hapticsOn(data)) {
-                data.prefs.put("cet-doubao-key", keyInput.trim())
-                    .put("cet-doubao-model", modelInput.trim())
-                data.save(); holder.showToast(
-                    if (Doubao.configured(data)) "AI 配置已保存（本机）" else "已保存，未填全仍不可用") }
-            GhostBtn(ui, "清除密钥", Modifier.weight(1f), hapticsOn = hapticsOn(data),
-                color = ui.danger) {
-                keyInput = ""; modelInput = ""
-                data.prefs.remove("cet-doubao-key"); data.prefs.remove("cet-doubao-model")
-                data.save(); holder.showToast("AI 密钥已清除") }
-        }
-        Text(if (Doubao.configured(data)) "当前状态：已配置" else "当前状态：未配置",
-            fontSize = 13.sp, color = ui.muted, modifier = Modifier.padding(top = 10.dp))
-    }
 }

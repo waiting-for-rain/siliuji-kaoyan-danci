@@ -452,7 +452,7 @@ fun Splash(onDone: () -> Unit) {
 @Composable
 fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
     val focusManager = LocalFocusManager.current
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(holder.searchPreset) }
     var results by remember { mutableStateOf<List<Array<String>>>(emptyList()) }
     LaunchedEffect(query) {
         delay(40)
@@ -468,8 +468,8 @@ fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("🔍 ", color = ui.buttonMuted)
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("查单词：输入英文或中文…", color = ui.buttonMuted)
-                    BasicTextField(query, { query = it }, singleLine = true,
+                    if (query.isEmpty()) Text("查单词或输入句子翻译…", color = ui.buttonMuted)
+                    BasicTextField(query, { query = it }, singleLine = false, maxLines = 3,
                         textStyle = androidx.compose.ui.text.TextStyle(color = ui.buttonInk, fontSize = 16.sp),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(ui.accent),
                         modifier = Modifier.fillMaxWidth())
@@ -478,6 +478,7 @@ fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
                     modifier = Modifier.clickable { query = "" }.padding(4.dp))
             }
         }
+        TranslateSection(ui, data, holder, query, holder.translatePreset)
         Spacer(Modifier.height(14.dp))
         if (query.isBlank()) Text("英汉词典共 $DICT_WORD_COUNT 词，输入英文或中文开始查。",
             color = ui.muted)

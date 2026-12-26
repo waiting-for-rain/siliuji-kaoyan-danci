@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlin.random.Random
 
-const val APP_VERSION = "1.43"
+const val APP_VERSION = "1.44"
 const val DICT_WORD_COUNT = 36976
 const val NTFY_TOPIC = "__NTFY_TOPIC__"
 val INTERVALS = intArrayOf(0, 1, 2, 4, 7, 15, 30)
@@ -174,6 +174,7 @@ class Store(private val ctx: Context) {
 class AppData(val ctx: Context) {
     val repo = DataRepo(ctx); val store = Store(ctx)
     var state: JSONObject = defaultState()
+    private var lastSavedBody = ""
     var prefs: JSONObject = JSONObject() // cet-theme/cet-palette/cet-haptics/cet-skip-splash/cet-article-cache/reported
     var articles: JSONObject = JSONObject() // date -> article
     var antCache: JSONObject = JSONObject()
@@ -209,6 +210,16 @@ class AppData(val ctx: Context) {
                 qt += r.optInt("quizTotal"); qc += r.optInt("quizCorrect") }
             d.put("newDone", nd).put("reviewDone", rd).put("quizTotal", qt).put("quizCorrect", qc)
         }
+        // 内容未变不刷新时间戳（重复合并/导入保持幂等）
+        val prevAt = state.optLong("updatedAt", 0L)
+        state.remove("updatedAt")
+        val body = state.toString()
+        if (body != lastSavedBody) {
+            state.put("updatedAt", System.currentTimeMillis()); lastSavedBody = body
+        } else if (prevAt > 0) state.put("updatedAt", prevAt)
+        if (prefs.optString("cet-sync-token").isNotBlank() &&
+            prefs.optString("cet-sync-auto") != "off")
+            prefs.put("cet-sync-queue", "pending") // 操作后异步同步队列
         store.write("state.json", state.toString())
         store.write("prefs.json", prefs.toString())
     }
@@ -217,6 +228,8 @@ class AppData(val ctx: Context) {
     fun saveExtrasWeb() = store.write("extras-web.json", extrasWeb.toString())
 
     fun normalize() {
+        // 升级清理：旧版 AI 接入配置已移除，清本机残留密钥/接入点，不触碰学习进度
+        prefs.remove("cet-doubao-key"); prefs.remove("cet-doubao-model")
         if (state.optJSONObject("targets") == null) state.put("targets", JSONObject().put("newWords", 35).put("review", 105))
         if (state.optJSONObject("progress") == null) state.put("progress", JSONObject())
         val prog = state.getJSONObject("progress")

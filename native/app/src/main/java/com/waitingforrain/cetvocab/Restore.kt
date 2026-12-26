@@ -247,7 +247,14 @@ fun importRecovery(data: AppData, entries: List<RecoveryEntry>, today: String = 
     val prog = data.state.optJSONObject("progress") ?: JSONObject().also { data.state.put("progress", it) }
     for (bank in listOf("cet4", "cet4Full")) {
         val rows = prog.optJSONObject(bank) ?: JSONObject().also { prog.put(bank, it) }
-        var spreadIdx = 0
+        // 到期分散须计入已有到期量，避免与原有复习叠加后单日超上限
+        val dueCounts = HashMap<String, Int>()
+        for (w in rows.keyList()) {
+            val r0 = rows.optJSONObject(w) ?: continue
+            if (!r0.optBoolean("seen")) continue
+            val nx = r0.optString("next")
+            if (nx.isNotEmpty() && nx >= today) dueCounts[nx] = (dueCounts[nx] ?: 0) + 1
+        }
         for (e in byWord.values.filter { bank in it.banks }) {
             val row = rows.optJSONObject(e.word)
             if (row != null && row.optBoolean("seen")) {
@@ -268,7 +275,11 @@ fun importRecovery(data: AppData, entries: List<RecoveryEntry>, today: String = 
             val firsts = listOf(r.optString("firstSeen"), e.date).filter { it.isNotEmpty() }
             if (firsts.isNotEmpty()) r.put("firstSeen", firsts.min())
             if (r.optString("lastDone").isEmpty() && e.date.isNotEmpty()) r.put("lastDone", e.date)
-            r.put("next", addDays(today, spreadIdx / RECOVERY_DAILY_CAP)); spreadIdx++
+            var offset = 0
+            while ((dueCounts[addDays(today, offset)] ?: 0) >= RECOVERY_DAILY_CAP) offset++
+            val dueDate = addDays(today, offset)
+            dueCounts[dueDate] = (dueCounts[dueDate] ?: 0) + 1
+            r.put("next", dueDate)
             if (bank == "cet4") newlyCet4++
         }
     }

@@ -13,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-// 总规范自查：词书派生/范围/多模式/模糊分级/生词错题收藏/统计/设置/AI未配置/旧存档兼容。
+// 总规范自查：词书派生/范围/多模式/生词错题收藏/统计/设置/AI未配置/旧存档兼容。
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -56,22 +56,13 @@ class SpecTest {
         assertEquals(0, data.words().size)
     }
 
-    @Test fun fuzzyJudgmentIntervalAndRepeats() {
+    @Test fun noFuzzyOptionTwoVerdictsOnly() {
         holder.startDaily()
-        val item = holder.session!!.current!!
-        holder.answerFuzzy()
-        val p = data.peek(item.w.word)!!
-        assertEquals("fuzzy", holder.session!!.verdict)
-        assertTrue(p.optBoolean("unfamiliar"))
-        assertEquals(0, p.optInt("wrong"))
-        assertEquals(addDays(todayStr(), 1), p.optString("next"))
-        assertTrue(holder.session!!.map[item.w.word]!!.repeatRounds.isNotEmpty())
-        // 详情改判不认识再改回模糊
-        holder.toggleUnknownInDetail()
-        assertEquals("unknown", holder.session!!.verdict)
-        holder.toggleUnknownInDetail()
-        assertEquals("fuzzy", holder.session!!.verdict)
-        assertEquals(0, data.peek(item.w.word)!!.optInt("wrong"))
+        rule.setContent { AppRoot(data, holder, false) {} }
+        rule.onNodeWithText("模糊").assertDoesNotExist()
+        rule.onNodeWithText("翻面看释义").assertDoesNotExist()
+        rule.onNodeWithText("✕ 不认识").assertExists()
+        rule.onNodeWithText("✓ 认识").assertExists()
     }
 
     @Test fun reviewIntensityFactors() {
@@ -130,14 +121,14 @@ class SpecTest {
         assertEquals(35, data.targetsNew()); assertEquals(105, data.targetsReview())
     }
 
-    @Test fun doubaoUnconfiguredHonestAndParse() {
-        assertFalse(Doubao.configured(data))
-        assertTrue(Doubao.ask(data, "hi").contains("尚未配置"))
-        val body = JSONObject(Doubao.buildBody("m1", "hello"))
-        assertEquals("m1", body.optString("model"))
-        assertEquals("答案", Doubao.parse(
-            """{"choices":[{"message":{"content":"答案"}}]}"""))
-        assertNull(Doubao.parse("not json")); assertNull(Doubao.parse(null))
+    @Test fun legacyAiConfigCleanedProgressKept() {
+        // 升级清理旧 AI 配置，不触碰学习进度
+        data.prefs.put("cet-doubao-key", "old-key").put("cet-doubao-model", "old-model")
+        data.prog("abandon").put("seen", true)
+        data.normalize()
+        assertEquals("", data.prefs.optString("cet-doubao-key"))
+        assertEquals("", data.prefs.optString("cet-doubao-model"))
+        assertTrue(data.peek("abandon")!!.optBoolean("seen"))
     }
 
     @Test fun statsAndReminderCalc() {
@@ -162,14 +153,15 @@ class SpecTest {
         assertTrue(data.currentBook().id != "cet4-core")
     }
 
-    @Test fun learnModesAndFuzzyButtonsClick() {
+    @Test fun learnModesButtonsClick() {
         data.prefs.put("cet-learn-mode", "listen")
         holder.startDaily()
         rule.setContent { AppRoot(data, holder, false) {} }
         rule.onNodeWithText("听音辨词").assertIsDisplayed()
         rule.onNodeWithText("显示单词").performScrollTo().performClick()
-        rule.onNodeWithText("模糊").performClick()
-        assertEquals("fuzzy", holder.session!!.verdict)
+        rule.onNodeWithText("模糊").assertDoesNotExist()
+        rule.onNodeWithText("✓ 认识").performClick()
+        assertEquals("unknown", holder.session!!.verdict)
         rule.onNodeWithText("下一个").performClick()
     }
 
@@ -207,11 +199,11 @@ class SpecTest {
         assertEquals(1.2f, data.fontScale(), 0.01f)
         rule.onNodeWithText("慢速").performScrollTo().performClick()
         assertEquals(0.75f, data.speechRate(), 0.01f)
-        rule.onNodeWithText("AI 助手（豆包）").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("当前状态：未配置").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("AI 助手（豆包）").assertDoesNotExist()
+        rule.onNodeWithText("豆包 API 密钥").assertDoesNotExist()
     }
 
-    @Test fun detailFavoriteNoteAiClicks() {
+    @Test fun detailFavoriteNoteNoAiClicks() {
         val entry = data.words().first { it.word == "abandon" }
         data.antCache.put("abandon", org.json.JSONArray())
         holder.detailStack.add(entry to "full|cet4")
@@ -220,9 +212,6 @@ class SpecTest {
         assertTrue(data.isFavorite("abandon"))
         rule.onNodeWithText("易混辨析").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("词根词缀").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("AI 助手").performScrollTo().performClick()
-        rule.onNodeWithText("释义补充").performClick()
-        rule.onNodeWithText("尚未配置豆包：请在「设置 · AI 助手」填写自己的 API 密钥与模型/接入点 ID 后再用。")
-            .assertIsDisplayed()
+        rule.onNodeWithText("AI 助手").assertDoesNotExist()
     }
 }

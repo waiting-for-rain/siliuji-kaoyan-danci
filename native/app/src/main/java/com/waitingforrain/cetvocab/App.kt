@@ -3,6 +3,8 @@ package com.waitingforrain.cetvocab
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.border
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.background
@@ -44,6 +46,25 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
     // bump 后界面永不重组：开屏不消失、点什么都没反应。
     val versionTick = holder.version
     if (versionTick < 0) return
+    // 不允许后台播放（2026-12-26）：离开听力页直接打断停止全部音频，不续播
+    LaunchedEffect(holder.screen) {
+        if (holder.screen !in listOf("listenSelect", "listenPractice",
+                "listenPassage", "listenReview", "listenAmbient")) interruptAllAudio()
+    }
+    LaunchedEffect(Unit) {
+        // 仅已配置+已登录+自动同步时才启动检测与队列重试循环（未配置不空转）
+        if (data.syncConfigured() && data.syncLoggedIn() && data.syncAuto()) {
+            withContext(Dispatchers.IO) { CloudSync.syncNow(data) }
+            holder.bump()
+            while (data.syncLoggedIn() && data.syncAuto()) {
+                kotlinx.coroutines.delay(60000)
+                if (CloudSync.hasPending(data)) {
+                    withContext(Dispatchers.IO) { CloudSync.syncNow(data) }
+                    holder.bump()
+                }
+            }
+        }
+    }
     val palette = PALETTES.firstOrNull { it.id == data.prefs.optString("cet-palette") } ?: PALETTES[0]
     val ui = Ui(palette, dark)
     AnimState.on = data.animOn(); Audio.rate = data.speechRate()
@@ -69,7 +90,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
         CompositionLocalProvider(LocalDensity provides
             Density(baseDensity.density, baseDensity.fontScale * data.fontScale())) {
         Column(Modifier.align(Alignment.TopCenter).widthIn(max = 760.dp).fillMaxSize().statusBarsPadding().padding(top = 14.dp)) { // 横屏限宽居中，触控友好
-            if (inMain || holder.screen in listOf("settings", "legal", "flameLevels", "bankList", "reviewList", "stats", "wordbook"))
+            if (inMain || holder.screen in listOf("settings", "legal", "flameLevels", "bankList", "reviewList", "stats", "wordbook", "listenSelect", "listenPractice", "listenPassage", "listenReview", "listenAmbient"))
                 TopBar(ui, data, holder, dark, onToggleDark)
             Box(Modifier.weight(1f)) {
               AnimatedContent(targetState = holder.screen, label = "screenTransition",
@@ -83,7 +104,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                 }) { screen ->
                 when (screen) {
                     "main" -> {
-                        val tabOrder = listOf("today", "quiz", "bank", "me")
+                        val tabOrder = listOf("today", "quiz", "listen", "bank", "me")
                         AnimatedContent(targetState = holder.tab, label = "tabTransition",
                             transitionSpec = {
                                 val dir = if (tabOrder.indexOf(targetState) >=
@@ -98,6 +119,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                             when (tab) {
                                 "today" -> TodayScreen(ui, data, holder)
                                 "quiz" -> QuizSetup(ui, data, holder)
+                                "listen" -> ListeningHome(ui, data, holder)
                                 "bank" -> BooksScreen(ui, data, holder)
                                 else -> MeScreen(ui, data, holder)
                             }
@@ -118,6 +140,11 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                     "reviewList" -> ReviewListScreen(ui, data, holder)
                     "stats" -> StatsScreen(ui, data, holder)
                     "wordbook" -> WordbookScreen(ui, data, holder)
+                    "listenSelect" -> ListeningSelect(ui, data, holder)
+                    "listenPractice" -> ListeningPractice(ui, data, holder)
+                    "listenPassage" -> ListeningPassageScreen(ui, data, holder)
+                    "listenReview" -> ListeningReview(ui, data, holder)
+                    "listenAmbient" -> ListeningAmbient(ui, data, holder)
                 }
               }
             }
@@ -148,7 +175,6 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                 }
             }
         }
-        holder.aiWord?.let { AiSheet(ui, data, holder, it) }
         if (holder.wordbookConfirm == "clear") {
             ConfirmSheet(ui, data, "一键清空？",
                 "将清空当前列表的全部词（只清名单标记，不删学习进度）。确定吗？", "清空",
@@ -230,11 +256,12 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
             holder.screen in listOf("settings", "flameLevels") -> {
                 holder.screen = "main"; holder.tab = "me"; holder.bump() }
             holder.screen == "bankList" -> { holder.screen = "main"; holder.tab = "bank"; holder.bump() }
-            holder.aiWord != null -> { holder.aiWord = null; holder.bump() }
             holder.wordbookConfirm != null -> { holder.wordbookConfirm = null; holder.bump() }
             holder.screen == "reviewList" -> { holder.screen = "main"; holder.tab = "today"; holder.bump() }
             holder.screen == "stats" -> { holder.screen = "main"; holder.tab = "me"; holder.bump() }
             holder.screen == "wordbook" -> { holder.screen = "main"; holder.tab = "today"; holder.bump() }
+            holder.screen in listOf("listenSelect", "listenPractice", "listenPassage", "listenReview", "listenAmbient") -> {
+                ListenAudio.stop(); holder.screen = "main"; holder.tab = "listen"; holder.bump() }
             holder.screen == "search" -> {
                 holder.screen = "main"; holder.tab = holder.searchFrom; holder.bump() }
             holder.screen in listOf("learnDone", "learnEmpty", "quizResult") -> {
@@ -313,8 +340,8 @@ fun TopBar(ui: Ui, data: AppData, holder: Holder, dark: Boolean, onToggleDark: (
 
 @Composable
 fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
-    val tabs = listOf("today" to "今日", "quiz" to "刷题", "bank" to "词库", "me" to "我的")
-    val icons = listOf("▦", "✎", "▤", "◉")
+    val tabs = listOf("today" to "今日", "quiz" to "刷题", "listen" to "听力", "bank" to "词库", "me" to "我的")
+    val icons = listOf("▦", "✎", "🎧", "▤", "◉")
     val selected = tabs.indexOfFirst { it.first == holder.tab }.coerceAtLeast(0)
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragVel by remember { mutableFloatStateOf(0f) }
@@ -326,14 +353,19 @@ fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
     val partial = (rec.optInt("newDone") + rec.optInt("reviewDone")) > 0 && !data.studyComplete()
     BoxWithConstraints(modifier.navigationBarsPadding()
         .padding(horizontal = 12.dp).padding(bottom = 14.dp)) {
-    // 底栏自适应：圆钮出现时胶囊等比收窄，整栏不超出屏宽、圆钮完整不裁
-    val itemW = if (partial)
-        ((maxWidth - 56.dp - 12.dp - 12.dp) / 4).coerceAtMost(72.dp) else 72.dp
-    Row(Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // 导航居中（2026-12-26 用户定）：正常情况（继续背圆钮不出现）胶囊水平居中、
+    // 左右边距相等；圆钮出现时胶囊等比收窄并平滑左让 (56+12)/2，圆钮贴右，
+    // 两者间距始终 >=12dp 不重叠，出现/消失弹簧过渡不跳变。
+    val itemWTarget = if (partial)
+        ((maxWidth - 56.dp - 12.dp - 12.dp) / 5).coerceAtMost(64.dp) else 64.dp
+    val itemW by animateDpAsState(itemWTarget,
+        spring(dampingRatio = 0.86f, stiffness = 380f), label = "dockItemW")
+    val capsuleOffset by animateDpAsState(if (partial) (-34).dp else 0.dp,
+        spring(dampingRatio = 0.86f, stiffness = 380f), label = "dockCapsuleOffset")
+    Box(Modifier.fillMaxWidth()) {
         // 中央胶囊（无左侧圆钮——用户四点之一，底栏最初样式）
-        Box(Modifier.clip(RoundedCornerShape(999.dp))
+        Box(Modifier.align(Alignment.Center).offset(x = capsuleOffset)
+            .testTag("dockCapsule").clip(RoundedCornerShape(999.dp))
             .background(if (ui.dark) Color(0xFF10121A).copy(alpha = 0.62f)
                         else Color.White.copy(alpha = 0.45f))
             .buttonGlass(ui, 999.dp).padding(6.dp)
@@ -342,7 +374,7 @@ fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
                     onDragStart = { dragging = true; dragVel = 0f },
                     onDragEnd = {
                         val step = with(density) { itemW.toPx() }
-                        val target = (selected + (dragX / step).roundToInt()).coerceIn(0, 3)
+                        val target = (selected + (dragX / step).roundToInt()).coerceIn(0, 4)
                         dragX = 0f; dragVel = 0f; dragging = false
                         if (tabs[target].first != holder.tab) {
                             holder.tab = tabs[target].first
@@ -355,7 +387,7 @@ fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
             }) {
             val stepPx = with(density) { itemW.toPx() }
             val targetX = (selected * stepPx + if (dragging) dragX else 0f)
-                .coerceIn(0f, stepPx * 3)
+                .coerceIn(0f, stepPx * 4)
             // 胶囊液态流动：拖动直跟手，松手弹簧落定轻过冲；拉伸随位移+速度连续
             val indicatorX by androidx.compose.animation.core.animateFloatAsState(targetX,
                 if (dragging) androidx.compose.animation.core.snap()
@@ -397,8 +429,15 @@ fun Dock(ui: Ui, data: AppData, holder: Holder, modifier: Modifier) {
                 }
             }
         }
-        if (partial) CircleBtn(ui, "▶", 56, hapticsOn(data)) {
-            holder.startDaily() }
+        AnimatedVisibility(visible = partial, modifier = Modifier.align(Alignment.CenterEnd),
+            enter = fadeIn(androidx.compose.animation.core.tween(220)) +
+                scaleIn(spring(dampingRatio = 0.70f, stiffness = 420f), initialScale = 0.6f),
+            exit = fadeOut(androidx.compose.animation.core.tween(160)) +
+                scaleOut(androidx.compose.animation.core.tween(160), targetScale = 0.6f)) {
+            Box(Modifier.testTag("dockContinue")) {
+                CircleBtn(ui, "▶", 56, hapticsOn(data)) { holder.startDaily() }
+            }
+        }
     }
     }
 }
@@ -498,6 +537,8 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
                 Text("去刷题", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     color = ui.buttonInk) }
         }
+        Spacer(Modifier.height(14.dp))
+        ListeningHomeCard(ui, data, holder)
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("联网：" + if (holder.netNote.isEmpty()) "在线" else "在线 · ${holder.netNote}" +
@@ -738,6 +779,7 @@ fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
         Last7(ui, data)
         SectionTitle(ui, "目标", hapticsOn = hapticsOn(data))
         TargetCard(ui, data, holder)
+        SyncSection(ui, data, holder)
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip(ui, "数据看板", false, hapticsOn(data)) { holder.screen = "stats"; holder.bump() }

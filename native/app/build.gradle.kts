@@ -24,8 +24,14 @@ android {
         applicationId = "com.waitingforrain.cetvocab"
         minSdk = 23
         targetSdk = 35
-        versionCode = 46
-        versionName = "1.43"
+        versionCode = 47
+        versionName = "1.44"
+        // CloudBase 环境 ID：本地 sync.local.properties 注入（不进仓库），缺省占位符
+        val syncProps = Properties()
+        val syncPropsFile = file("../sync.local.properties")
+        if (syncPropsFile.exists()) FileInputStream(syncPropsFile).use { syncProps.load(it) }
+        buildConfigField("String", "CLOUDBASE_ENV_ID",
+            "\"" + (syncProps.getProperty("cloudbaseEnvId") ?: "__CLOUDBASE_ENV_ID__") + "\"")
     }
 
     signingConfigs {
@@ -60,6 +66,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests {

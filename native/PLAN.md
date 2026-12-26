@@ -65,3 +65,7 @@
 - 豆包：详情 AI 按钮（释义补充/长例句翻译/辨析/主动提问），密钥用户自填本地 prefs，不进仓库，未填如实提示。
 - 预览图 workspace/screenshots-spec1/（11 张）；自检 SpecTest+SpecScreenshotTest，Robolectric 离线缓存 init script。
 - 版本号未动（仍 1.42/vc45），等用户看图同意再打版（下一个 vc46 起）。
+
+## v1.43 打版（2026-12-24，用户同意预览）
+- vc46/versionName 1.43，66/66 自检全过，Release v1.43 已发，源码占位符
+  commit 56b3f4a。下一个 vc47 起。

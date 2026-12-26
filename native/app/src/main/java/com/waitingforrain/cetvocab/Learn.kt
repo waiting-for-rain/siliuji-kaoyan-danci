@@ -61,15 +61,9 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var assocHint by remember(item.w.word, s.hintLevel) { mutableStateOf<String?>(null) }
-    var flipped by remember(item.w.word, s.roundNo) { mutableStateOf(false) }
     var revealed by remember(item.w.word, s.roundNo) { mutableStateOf(false) }
     var dictInput by remember(item.w.word, s.roundNo) { mutableStateOf("") }
     var dragX by remember(item.w.word, s.roundNo) { mutableFloatStateOf(0f) }
-    val flipDeg by androidx.compose.animation.core.animateFloatAsState(
-        if (flipped) 180f else 0f,
-        if (data.flipAnimOn()) androidx.compose.animation.core.tween(420,
-            easing = Cos.EaseFluid) else androidx.compose.animation.core.snap(),
-        label = "cardFlip")
     LaunchedEffect(item.w.word, s.roundNo, s.map[item.w.word]?.shown) {
         if (s.phase == "self" && data.autoPlay()) Audio.playBoth(ctx, item.w.word)
     }
@@ -83,7 +77,6 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                 val steps = holder.hintSteps(item)
                 GlassCard(ui, Modifier
                     .offset { IntOffset((dragX * 0.55f).roundToInt(), 0) } // 跟手轻微阻尼
-                    .graphicsLayer { rotationY = flipDeg; cameraDistance = 14f * density }
                     .pointerInput(item.w.word, s.phase) {
                         detectHorizontalDragGestures(
                             onDragEnd = {
@@ -122,15 +115,7 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                     Spacer(Modifier.height(18.dp))
                     val hideWord = (s.mode == "listen" && !revealed) ||
                         (s.mode == "dictation" && !revealed)
-                    if (flipped) {
-                        // 卡片背面：释义（翻面计为用过提示，与扇贝规则不冲突）
-                        Text(coreMeaningText(data, item.w), fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold, color = ui.ink,
-                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                        Text("已翻面看释义 · 点「认识」将按不认识处理",
-                            fontSize = 13.sp, color = ui.muted, textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
-                    } else if (hideWord && s.mode == "listen") {
+                    if (hideWord && s.mode == "listen") {
                         Text("听音辨词", fontSize = 34.sp, fontWeight = FontWeight.Bold,
                             color = ui.ink, textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth())
@@ -160,7 +145,7 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                     Spacer(Modifier.height(16.dp))
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         AudioBtns(ui, data, item.w.word) }
-                    if (s.mode == "dictation" && !flipped) {
+                    if (s.mode == "dictation") {
                         Spacer(Modifier.height(14.dp))
                         Row(Modifier.buttonGlass(ui, 999.dp).focusGlow(ui)
                             .padding(horizontal = 18.dp, vertical = 13.dp),
@@ -178,8 +163,8 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                         PrimaryBtn(ui, "检查拼写", Modifier.fillMaxWidth(),
                             enabled = dictInput.isNotBlank(), hapticsOn = hapticsOn(data)) {
                             val ok = dictInput.trim().equals(item.w.word, ignoreCase = true)
-                            if (ok && !s.hintUsed) holder.answerLearn(true)
-                            else if (ok) holder.answerFuzzy()
+                            // 拼对但用过提示：answerLearn 按不认识处理（扇贝规则）
+                            if (ok) holder.answerLearn(true)
                             else holder.answerLearn(false)
                         }
                     }
@@ -210,11 +195,6 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()) {
-                    if (s.mode == "card") Chip(ui, if (flipped) "翻回正面" else "翻面看释义",
-                        flipped, hapticsOn(data)) {
-                        flipped = !flipped
-                        if (flipped) { s.hintUsed = true; s.map[item.w.word]?.hintUsed = true }
-                        holder.bump() }
                     if ((s.mode == "listen" || s.mode == "dictation") && !revealed)
                         Chip(ui, "显示单词", false, hapticsOn(data)) {
                             revealed = true; s.hintUsed = true
@@ -241,7 +221,6 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                         s.verdict == "easy" -> "太简单 · 已掌握"
                         s.verdict == "unknown" && s.detailOrigin == "hint" -> "不认识 / 用过提示"
                         s.verdict == "unknown" -> "不认识"
-                        s.verdict == "fuzzy" -> "模糊 · 后续组再现巩固"
                         else -> "认识" })
                 Spacer(Modifier.height(110.dp))
             }
@@ -256,11 +235,6 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                     bgColor = ui.danger.copy(alpha = if (ui.dark) 0.28f else 0.14f),
                     hapticsOn = hapticsOn(data), onClick = { holder.answerLearn(false) }) {
                     Text("✕ 不认识", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ui.danger) }
-                LiquidSurface(ui, Modifier.height(56.dp), radius = 999.dp,
-                    bgColor = ui.orange.copy(alpha = if (ui.dark) 0.30f else 0.18f),
-                    hapticsOn = hapticsOn(data), onClick = { holder.answerFuzzy() }) {
-                    Text("模糊", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ui.orange,
-                        modifier = Modifier.padding(horizontal = 16.dp)) }
                 PrimaryBtn(ui, "✓ 认识", Modifier.weight(1f), hapticsOn = hapticsOn(data)) {
                     holder.answerLearn(true) }
             } else {
@@ -308,7 +282,6 @@ fun SummaryScreen(ui: Ui, data: AppData, holder: Holder) {
                             Text(shortMeaning(data, item.w), fontSize = 13.sp, color = ui.muted)
                         }
                         if (red) Badge(ui, "曾不认识 · 还会再现", ui.danger)
-                        else if (m.judgment == "fuzzy") Badge(ui, "模糊 · 还会再现", ui.orange)
                         else if (m.judgment == "easy") Badge(ui, "太简单", ui.green)
                     }
                 }
@@ -335,7 +308,7 @@ fun LearnDoneScreen(ui: Ui, data: AppData, holder: Holder) {
         FlameGraphic(flameLevel(data.streak()), 130, data.streak(), ui.dark)
         Text("背完了", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = ui.ink)
         if (s != null) Text(
-            "${s.total} 个词都背完了。认识 ${s.knownMarks} 个 · 模糊 ${s.fuzzyMarks} 个 · 不认识 ${s.unknownMarks} 个" +
+            "${s.total} 个词都背完了。认识 ${s.knownMarks} 个 · 不认识 ${s.unknownMarks} 个" +
             (if (s.easyMarks > 0) " · 太简单 ${s.easyMarks} 个" else "") +
             "，不认识的词已加入「生疏」名单，明天再见。",
             color = ui.muted, textAlign = TextAlign.Center,

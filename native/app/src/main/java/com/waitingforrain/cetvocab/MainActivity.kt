@@ -65,7 +65,8 @@ class MainActivity : ComponentActivity() {
             if (versionTop < 0) return@setContent
         }
     }
+    // 不允许后台播放：切后台/锁屏直接打断停止全部音频，回到前台不自动续播
     override fun onPause() {
-        super.onPause(); Audio.stop()
+        super.onPause(); interruptAllAudio()
     }
 }

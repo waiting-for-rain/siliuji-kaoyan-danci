@@ -115,8 +115,6 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             Chip(ui, "加入自定义词本", false, hapticsOn(data)) {
                 if (data.addCustomWord(entry)) holder.showToast("已加入自定义词本")
                 else holder.showToast("自定义词本里已有这个词") }
-            Chip(ui, "AI 助手", false, hapticsOn(data)) {
-                holder.aiWord = entry; holder.aiResult = ""; holder.bump() }
         }
 
         SectionTitle(ui, "释义", hapticsOn = hapticsOn(data))
@@ -245,8 +243,8 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             val sim = remember(entry.word) { similarWords(data, entry.word) }
             if (sim.isEmpty()) Text("暂无形近易混词。", color = ui.muted)
             else {
-                Text("与拼写相近词的释义对照（本地形近计算；无人工辨析数据，不编造区别说明，"
-                    + "想要详细辨析可用上方 AI 助手）。", fontSize = 12.sp, color = ui.muted)
+                Text("与拼写相近词的释义对照（本地形近计算；无人工辨析数据，不编造区别说明）。",
+                    fontSize = 12.sp, color = ui.muted)
                 Spacer(Modifier.height(8.dp))
                 (listOf(entry) + sim.take(4)).forEach { e ->
                     Row(Modifier.padding(vertical = 3.dp)) {
