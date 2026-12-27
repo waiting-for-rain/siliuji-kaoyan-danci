@@ -41,16 +41,19 @@ val LEGAL = listOf(
         "· 四级完整词库（4025 词）与六级完整词库（5278 词）的收词范围按《全国大学英语四、六级考试大纲（2016 年修订版）》附录词表整理，转录数据来自 exam-data/CETVocabulary（github.com/exam-data/CETVocabulary），中文释义主要来自 ECDICT（github.com/skywind3000/ECDICT）。",
         "· 英汉词典（$DICT_WORD_COUNT 词）基础词条来自开源英汉词典 ECDICT（github.com/skywind3000/ECDICT），遵循 MIT 协议；其中俚语、口语、网络用语词条的中文释义为本应用整理，词义与语域标注核对参考 Wiktionary 英文俚语条目（en.wiktionary.org），该部分按 CC BY-SA 4.0 共享。",
         "· 单词考频（卡片上的「考频 N」）来自 exam-data/CETVocabulary（github.com/exam-data/CETVocabulary），按四六级、考研英语、专四专八约 200 套试卷文本统计词频（词形还原口径），数据按 CC BY-NC-SA 4.0 共享；为词级出现次数，义项级次数无可靠开放数据，故不拆分到义项。",
+        "· 短句/篇章/泛听真人例句音频来自 Tatoeba（tatoeba.org），句子与录音按 CC BY 2.0 FR 共享，作者署名见听力页；音频联网流式播放并缓存到本机，失败时回退设备语音。\n" +
         "· 单词发音与近义词 / 常用短语 / 单词联想数据来自有道词典在线服务；反义词数据来自 Datamuse（api.datamuse.com，基于 WordNet 词关联）。形近词由本应用用本地词库按拼写相近计算。",
         "· 本应用为原生安卓应用，界面框架 Jetpack Compose 遵循 Apache-2.0 协议。")))
 
 @Composable
 fun PageHead(ui: Ui, data: AppData, title: String, onBack: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (onBack != null) CircleBtn(ui, "‹", 48, hapticsOn(data), onBack)
-        Text(title, fontSize = 34.sp, fontWeight = FontWeight.Bold, color = ui.ink)
+        Text(title, fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, color = ui.ink, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f))
     }
 }
 
@@ -64,7 +67,7 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("按键震动", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
-                    Text("点击按钮时轻微震动", fontSize = 13.sp, color = ui.muted) }
+ }
                 SwitchPill(ui, hapticsOn(data), hapticsOn(data)) {
                     data.prefs.put("cet-haptics", if (hapticsOn(data)) "off" else "on")
                     data.save(); holder.bump() }
@@ -73,7 +76,7 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("跳过开屏动画", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
-                    Text("打开应用直接进今日页", fontSize = 13.sp, color = ui.muted) }
+ }
                 SwitchPill(ui, data.prefs.optString("cet-skip-splash") == "on", hapticsOn(data)) {
                     val on = data.prefs.optString("cet-skip-splash") == "on"
                     data.prefs.put("cet-skip-splash", if (on) "off" else "on")
@@ -101,7 +104,6 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
                                     modifier = Modifier.weight(1f))
                                 if (p.id == current) Badge(ui, "当前", ui.accent)
                             }
-                            Text(p.desc, fontSize = 12.sp, color = ui.buttonMuted)
                         }
                     }
                 }
@@ -111,11 +113,6 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
         SectionTitle(ui, "数据恢复", hapticsOn = hapticsOn(data))
         GlassCard(ui) {
             val entries = loadRecoveryEntries(data.ctx)
-            Text("旧版数据若还在本机，可重新读取并只增合并；若旧版已卸载，数据通常已随卸载清除，" +
-                "可改用恢复词表（同步种子词表 + 已发布今日短文新词）尽力恢复已学词。" +
-                "两种方式都不会清空或覆盖现有进度，可重复触发、不会重复计数；" +
-                "打卡天数、火苗与生疏记录不会编造。",
-                fontSize = 13.sp, lineHeight = 19.sp, color = ui.muted)
             Spacer(Modifier.height(14.dp)); DividerLine(ui); Spacer(Modifier.height(6.dp))
             LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp,
                 hapticsOn = hapticsOn(data), onClick = {
@@ -124,7 +121,6 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("恢复旧版数据", fontSize = 16.sp, color = ui.buttonInk)
-                        Text("重读旧版 WebView 数据并合并", fontSize = 13.sp, color = ui.buttonMuted)
                     }
                     Text("›", fontSize = 20.sp, color = ui.buttonMuted)
                 }
@@ -137,8 +133,8 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("导入恢复词表", fontSize = 16.sp, color = ui.buttonInk)
-                        Text(if (entries == null) "本包未包含恢复词表"
-                            else "种子 + 短文新词合并去重 ${recoverySummary(entries).third} 词 · 只增导入",
+                        Text(if (entries == null) "暂无"
+                            else "${recoverySummary(entries).third} 词",
                             fontSize = 13.sp, color = ui.buttonMuted)
                     }
                     Text("›", fontSize = 20.sp, color = ui.buttonMuted)
@@ -221,10 +217,10 @@ fun FlameLevelsScreen(ui: Ui, data: AppData, holder: Holder) {
 
 fun planText(data: AppData, per: Int): String {
     val c = data.counts(); val remaining = c[0] - c[1]; val bank = data.currentBook()
-    if (remaining <= 0) return "「${bank.short}」已全部学完，继续复习巩固吧。"
+    if (remaining <= 0) return "「${bank.short}」已全部学完"
     val days = (remaining + per - 1) / per
     val date = addDays(todayStr(), days).split("-")
-    return "${bank.short}还剩 $remaining 词未学 · 按每天 $per 个新词，约 $days 天背完，预计 ${date[0]} 年 ${date[1].toInt()} 月 ${date[2].toInt()} 日完成"
+    return "${bank.short}还剩 $remaining 词 · 约 $days 天 · ${date[0]} 年 ${date[1].toInt()} 月 ${date[2].toInt()} 日"
 }
 
 @Composable
@@ -281,7 +277,7 @@ fun TargetCard(ui: Ui, data: AppData, holder: Holder) {
                     }
                 }
             }
-            Text("每天复习 ${wheel * 3} 个 · 随新词自动（新词 × 3）",
+            Text("每天复习 ${wheel * 3} 个",
                 fontSize = 14.sp, color = ui.muted, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(14.dp))

@@ -132,7 +132,7 @@ fun AppRoot(data: AppData, holder: Holder, dark: Boolean, onToggleDark: () -> Un
                     "learnEmpty" -> EmptyScreen(ui, data, holder, "今日任务已经完成了")
                     "quizRun" -> QuizRun(ui, data, holder)
                     "quizResult" -> QuizResult(ui, data, holder)
-                    "quizEmpty" -> EmptyScreen(ui, data, holder, "生疏词不足 4 个，先去背一组新词吧")
+                    "quizEmpty" -> EmptyScreen(ui, data, holder, "生疏词不足 4 个")
                     "search" -> SearchScreen(ui, data, holder)
                     "settings" -> SettingsScreen(ui, data, holder)
                     "legal" -> LegalScreen(ui, data, holder)
@@ -553,9 +553,9 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
         LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp, hapticsOn = hapticsOn(data),
             onClick = { holder.searchFrom = "today"; holder.screen = "search"; holder.bump() }) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
-                Text("🔍 查单词：输入英文或中文…", color = ui.buttonMuted, fontSize = 15.sp) }
+                Text("查单词", color = ui.buttonMuted, fontSize = 15.sp) }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
         // 三联统计
         GlassCard(ui) {
             Row {
@@ -574,16 +574,18 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("card" to "卡片背词", "listen" to "听音背词", "dictation" to "默写自测")
                 .forEach { (id, label) ->
-                    Chip(ui, label, data.learnModePref() == id, hapticsOn(data)) {
+                    Chip(ui, label, data.learnModePref() == id, hapticsOn(data),
+                        modifier = Modifier.weight(1f)) {
                         data.prefs.put("cet-learn-mode", id); data.save(); holder.bump() } }
-            Chip(ui, "选词测试", false, hapticsOn(data)) { holder.tab = "quiz"; holder.bump() }
+            Chip(ui, "选词测试", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
+                holder.tab = "quiz"; holder.bump() }
         }
         Text("正在背 ${data.currentBook().name} · 范围：${when (data.scopePref()) {
-            "unfamiliar" -> "只背不熟"; "due" -> "只复习到期"; "new" -> "只学新词"; else -> "全部" }}（词书页可改）",
+            "unfamiliar" -> "只背不熟"; "due" -> "只复习到期"; "new" -> "只学新词"; else -> "全部" }}",
             fontSize = 13.sp, color = ui.muted, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(12.dp))
         // v1.37 去白框：开始背词外框卡去掉，按钮直接落光场
@@ -600,9 +602,9 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
                 Text("去刷题", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     color = ui.buttonInk) }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
         ListeningHomeCard(ui, data, holder)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("联网：" + if (holder.netNote.isEmpty()) "在线" else "在线 · ${holder.netNote}" +
                 when { holder.articleDate == todayStr() -> " · 短文已拉到"
@@ -620,29 +622,27 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
                 Text("重新同步", fontSize = 14.sp, color = ui.link,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Badge(ui, "待复习 ${counts[4]} 词", ui.accent)
             Badge(ui, "生疏 ${counts[3]} 词", ui.danger)
             if (rec.optInt("quizTotal") > 0)
                 Badge(ui, "今日刷题 ${rec.optInt("quizTotal")} 题 · 对 ${rec.optInt("quizCorrect")}", ui.green)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip(ui, "复习列表", false, hapticsOn(data)) {
+            Chip(ui, "复习列表", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.screen = "reviewList"; holder.bump() }
-            Chip(ui, "生词本", false, hapticsOn(data)) {
+            Chip(ui, "生词本", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.wordbookTab = "unfamiliar"; holder.screen = "wordbook"; holder.bump() }
-            Chip(ui, "错题本", false, hapticsOn(data)) {
+            Chip(ui, "错题本", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.wordbookTab = "wrong"; holder.screen = "wordbook"; holder.bump() }
-            Chip(ui, "数据看板", false, hapticsOn(data)) {
+            Chip(ui, "数据看板", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.screen = "stats"; holder.bump() }
         }
         if (counts[3] > 0) {
             SectionTitle(ui, "生疏词 · ${counts[3]} 个", hapticsOn = hapticsOn(data))
             GlassCard(ui) {
-                Text("不认识的词都在这里，到期复习认识后移出。", color = ui.muted, fontSize = 14.sp)
-                Spacer(Modifier.height(12.dp))
                 GhostBtn(ui, "复习生疏词", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data),
                     color = ui.danger) { holder.startUnfamiliar() }
             }
@@ -659,8 +659,6 @@ fun BankScreen(ui: Ui, data: AppData, holder: Holder) {
     Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, "词库")
-        Text("点卡片看词表，点「背这个词库」切换正在背的词库。英汉词典可查 $DICT_WORD_COUNT 词。",
-            color = ui.muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 16.dp))
         BANKS.forEach { bank ->
             val words = data.repo.banksWords[bank.wordsKey] ?: emptyList()
             val rows = data.progRows(bank.progKey)
@@ -679,8 +677,6 @@ fun BankScreen(ui: Ui, data: AppData, holder: Holder) {
                     }
                     Text("${words.size} 词 · 已学 $learned 词", fontSize = 14.sp, color = ui.buttonMuted,
                         modifier = Modifier.padding(top = 4.dp))
-                    Text(bank.desc, fontSize = 13.sp, color = ui.buttonMuted,
-                        modifier = Modifier.padding(top = 2.dp))
                     Spacer(Modifier.height(14.dp))
                     LiquidSurface(ui, Modifier.fillMaxWidth().height(48.dp), radius = 999.dp,
                         selected = !current, enabled = !current,
@@ -699,7 +695,7 @@ fun BankScreen(ui: Ui, data: AppData, holder: Holder) {
             Column(Modifier.fillMaxWidth().padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("英汉词典", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ui.buttonInk)
-                Text("$DICT_WORD_COUNT 词 · 只查词不背诵", fontSize = 14.sp, color = ui.buttonMuted,
+                Text("$DICT_WORD_COUNT 词", fontSize = 14.sp, color = ui.buttonMuted,
                     modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(14.dp))
                 Text("查单词", fontWeight = FontWeight.Bold, color = ui.link)
@@ -730,7 +726,7 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, bank.name) {
             holder.screen = "main"; holder.tab = "bank"; holder.bump() }
-        Text("共 ${words.size} 词 · ${bank.desc}\n${bank.sourceNote}", color = ui.muted, fontSize = 14.sp)
+        Text("共 ${words.size} 词\n${bank.sourceNote}", color = ui.muted, fontSize = 14.sp)
         Spacer(Modifier.height(14.dp))
         val current = data.currentBook().id == bank.id
         PrimaryBtn(ui, if (current) "正在背这本词书" else "设为正在背的词书",
@@ -741,9 +737,9 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
         Spacer(Modifier.height(14.dp))
         Row(Modifier.buttonGlass(ui, 999.dp).focusGlow(ui).padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("🔍 ", color = ui.buttonMuted)
+            Text("搜索  ", color = ui.buttonMuted, fontSize = 13.sp)
             Box(Modifier.weight(1f)) {
-                if (holder.bankQuery.isEmpty()) Text("在本词库里搜…", color = ui.buttonMuted)
+                if (holder.bankQuery.isEmpty()) Text("搜索…", color = ui.buttonMuted)
                 BasicTextField(holder.bankQuery, { holder.bankQuery = it; holder.bankShown = 200; holder.bump() },
                     singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(color = ui.buttonInk, fontSize = 16.sp),
@@ -753,7 +749,7 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("全部", "未学", "学习中", "已掌握", "生疏").forEach { f ->
-                Chip(ui, f, holder.bankFilter == f, hapticsOn(data)) {
+                Chip(ui, f, holder.bankFilter == f, hapticsOn(data), modifier = Modifier.weight(1f)) {
                     holder.bankFilter = f; holder.bankShown = 200; holder.bump() } }
         }
         Text("${filtered.size} 个词", fontSize = 13.sp, color = ui.muted,
@@ -814,15 +810,15 @@ fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
                     Text("Lv.$lv " + if (lv > 0) FLAME_LEVELS[lv - 1].second else "尚未点燃",
                         fontSize = 14.sp, color = ui.buttonInk) } }
         }
-        Text("正在备考${data.currentBook().short} · 词书共 ${counts[0]} 词",
+        Text("${data.currentBook().short} · ${counts[0]} 词",
             color = ui.muted, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
         GlassCard(ui) {
             val cells = listOf(
                 Triple("$streak 天", "连续打卡", ""),
                 Triple("${counts[1]}/${counts[0]}", "已学单词", ""),
                 Triple("${counts[2]} 词", "已掌握", ""),
-                Triple("${counts[3]} 词", "生疏", "到期复习认识后移出"),
-                Triple("$weekTotal 次", "最近 7 天", "新词 + 复习"),
+                Triple("${counts[3]} 词", "生疏", ""),
+                Triple("$weekTotal 次", "最近 7 天", ""),
                 Triple(if (rec.optInt("quizTotal") > 0)
                     "${rec.optInt("quizCorrect")}/${rec.optInt("quizTotal")}" else "还没刷",
                     "今日刷题", ""))
@@ -845,12 +841,12 @@ fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
         SyncSection(ui, data, holder)
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip(ui, "数据看板", false, hapticsOn(data)) { holder.screen = "stats"; holder.bump() }
-            Chip(ui, "生词本", false, hapticsOn(data)) {
+            Chip(ui, "数据看板", false, hapticsOn(data), modifier = Modifier.weight(1f)) { holder.screen = "stats"; holder.bump() }
+            Chip(ui, "生词本", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.wordbookTab = "unfamiliar"; holder.screen = "wordbook"; holder.bump() }
-            Chip(ui, "错题本", false, hapticsOn(data)) {
+            Chip(ui, "错题本", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.wordbookTab = "wrong"; holder.screen = "wordbook"; holder.bump() }
-            Chip(ui, "收藏", false, hapticsOn(data)) {
+            Chip(ui, "收藏", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.wordbookTab = "favorite"; holder.screen = "wordbook"; holder.bump() }
         }
         Spacer(Modifier.height(16.dp))

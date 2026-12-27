@@ -79,7 +79,7 @@ class SelfCheckTest {
         assertState("去刷题切页", holder.tab == "quiz")
         clickText("今日")
         // 搜索入口
-        clickText("🔍 查单词：输入英文或中文…")
+        clickText("查单词")
         assertState("进搜索", holder.screen == "search")
         rule.onNodeWithTag("circle-‹").performClick(); rule.waitForIdle()
         assertState("搜索返回今日", holder.screen == "main" && holder.tab == "today")
@@ -91,10 +91,10 @@ class SelfCheckTest {
         assertState("进背词", holder.screen == "learn" && holder.session?.current != null)
         val s = holder.session!!
         // 提示卡点击（点提示文案）
-        clickText("先想一想 · 点卡片看提示 · 右滑认识 / 左滑不认识")
+        rule.onNodeWithTag("learnCard").performClick(); rule.waitForIdle()
         assertState("提示一级", s.hintLevel == 1 && s.hintUsed)
         // 发音钮不误触提示
-        clickText("🔊 美式")
+        clickText("美式")
         assertState("发音不加提示", s.hintLevel == 1)
         // 用过提示点认识 -> 按不认识进详情
         clickText("✓ 认识")
@@ -220,7 +220,7 @@ class SelfCheckTest {
 
     @Test fun searchFlow() {
         setApp()
-        clickText("🔍 查单词：输入英文或中文…")
+        clickText("查单词")
         rule.onNode(hasSetTextAction()).performTextInput("abandon")
         rule.waitForIdle()
         // 等联想结果（IO 线程查词典）

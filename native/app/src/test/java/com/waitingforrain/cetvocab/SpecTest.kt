@@ -146,7 +146,7 @@ class SpecTest {
         holder.screen = "main"; holder.tab = "bank"
         rule.setContent { AppRoot(data, holder, false) {} }
         rule.onNodeWithText("词书选择").assertIsDisplayed()
-        rule.onNodeWithText("只背不熟").performScrollTo().performClick()
+        rule.onNodeWithText("不熟").performScrollTo().performClick()
         assertEquals("unfamiliar", data.scopePref())
         rule.onNodeWithText("四级高频").performScrollTo().assertIsDisplayed()
         rule.onAllNodesWithText("背这本词书")[0].performScrollTo().performClick()

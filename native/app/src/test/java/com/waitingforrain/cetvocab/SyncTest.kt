@@ -89,7 +89,7 @@ class SyncTest {
         rule.setContent { AppRoot(data, holder, false) {} }
         rule.mainClock.advanceTimeBy(1500)
         rule.onNodeWithText("数据同步").performScrollTo().assertExists()
-        rule.onAllNodesWithText("未登录：数据仅保存在本机", substring = true)
+        rule.onAllNodesWithText("未登录。", substring = true)
             .onFirst().assertExists()
         rule.onNodeWithText("导出 JSON 备份").assertExists()
         rule.onNodeWithText("导入 JSON 备份").assertExists()

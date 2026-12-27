@@ -134,18 +134,17 @@ fun ArticleSection(ui: Ui, data: AppData, holder: Holder) {
             when {
                 holder.articleGenerating -> Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SoftRing(ui); Text("短文生成中，稍等片刻会自动出现。", color = ui.muted) }
+                    SoftRing(ui); Text("生成中…", color = ui.muted) }
                 !data.studyComplete() -> {
-                    Text("背完今日单词后，这里会生成用今天新词串成的短文。已新学 ${rec.optInt("newDone")} 个。",
-                        color = ui.muted)
+                    Text("已新学 ${rec.optInt("newDone")} 个", color = ui.muted)
                     Spacer(Modifier.height(10.dp))
                     PrimaryBtn(ui, "去背词", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
                         holder.startDaily() }
                 }
                 data.todayNewWords().size < 3 ->
-                    Text("今天的新词太少，还串不成短文。", color = ui.muted)
+                    Text("新词太少。", color = ui.muted)
                 else -> {
-                    Text("今天的短文还没发布，稍后再来看看。", color = ui.muted)
+                    Text("还没发布。", color = ui.muted)
                     Spacer(Modifier.height(10.dp))
                     GhostBtn(ui, "重新拉取", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
                         scope.launch { maybeReport(data, holder, true)
@@ -154,10 +153,10 @@ fun ArticleSection(ui: Ui, data: AppData, holder: Holder) {
             }
         } else {
             if (holder.articleIsLatest)
-                Text("今天的短文还没发布，这是最近一篇（${holder.articleDate}）。",
+                Text("${holder.articleDate}",
                     fontSize = 13.sp, color = ui.muted, modifier = Modifier.padding(bottom = 8.dp))
             if (holder.articleGenerating)
-                Text("短文生成中，稍等片刻会自动出现。", fontSize = 13.sp, color = ui.muted,
+                Text("生成中…", fontSize = 13.sp, color = ui.muted,
                     modifier = Modifier.padding(bottom = 8.dp))
             val title = art.optString("title")
             if (title.isNotEmpty()) Text(title, fontFamily = PrintFont, fontSize = 20.sp,
@@ -190,7 +189,6 @@ fun ArticleSection(ui: Ui, data: AppData, holder: Holder) {
                         holder.articleWord = it.item; holder.bump() }
                 }
             }
-            Text("点文中任意单词看发音和释义", fontSize = 12.sp, color = ui.muted)
             if (targets.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 WrapChips(targets.sorted(), maxCharsPerRow = 34) { w ->
@@ -229,7 +227,7 @@ fun ArticleWordPopup(ui: Ui, data: AppData, holder: Holder, word: String) {
             Text(entry.phonetic, color = ui.muted, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(12.dp)); AudioBtns(ui, data, word)
         Spacer(Modifier.height(14.dp))
-        if (entry == null) Text("这个词不在四级 / 六级词库里，暂无释义，可以听发音。", color = ui.muted)
+        if (entry == null) Text("暂无释义。", color = ui.muted)
         else coreSenses(data, entry).forEach { g ->
             Text((g.pos + " " + g.senses.joinToString("；")).trim(),
                 fontSize = 16.sp, color = ui.ink, modifier = Modifier.padding(vertical = 3.dp)) }
@@ -466,9 +464,9 @@ fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
                 holder.screen = "main"; holder.tab = holder.searchFrom; holder.bump() }
             Row(Modifier.weight(1f).buttonGlass(ui, 999.dp).focusGlow(ui).padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("🔍 ", color = ui.buttonMuted)
+                Text("搜索  ", color = ui.buttonMuted, fontSize = 13.sp)
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("查单词或输入句子翻译…", color = ui.buttonMuted)
+                    if (query.isEmpty()) Text("查单词 / 翻译…", color = ui.buttonMuted)
                     BasicTextField(query, { query = it }, singleLine = false, maxLines = 3,
                         textStyle = androidx.compose.ui.text.TextStyle(color = ui.buttonInk, fontSize = 16.sp),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(ui.accent),
@@ -480,11 +478,10 @@ fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
         }
         TranslateSection(ui, data, holder, query, holder.translatePreset)
         Spacer(Modifier.height(14.dp))
-        if (query.isBlank()) Text("英汉词典共 $DICT_WORD_COUNT 词，输入英文或中文开始查。",
-            color = ui.muted)
-        else if (results.isEmpty()) Text("词典里没有查到「$query」。", color = ui.muted)
+        if (query.isBlank()) Text("$DICT_WORD_COUNT 词", color = ui.muted)
+        else if (results.isEmpty()) Text("没有查到「$query」。", color = ui.muted)
         else {
-            Text("${results.size} 个结果" + if (results.size >= 80) "（只显示前 80 个，输入更完整可缩小范围）" else "",
+            Text("${results.size} 个结果" + if (results.size >= 80) "（前 80 个）" else "",
                 fontSize = 13.sp, color = ui.muted)
             Spacer(Modifier.height(8.dp))
             Column(Modifier.verticalScroll(rememberScrollState())) {

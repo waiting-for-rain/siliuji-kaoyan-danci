@@ -46,6 +46,7 @@ class Holder(val data: AppData) {
     var wordbookTab = "unfamiliar"; var selectMode = false
     val selectedWords = LinkedHashSet<String>(); var wordbookConfirm: String? = null
     var listenKind = "word"; var listen: ListenSession? = null; var passage: PassageSession? = null
+    var listenRun = 0 // 每次进短句/篇章/泛听递增，强制新一轮状态
     var session: Session? = null; var quiz: Quiz? = null
     var quizScope = "learned"; var quizType = "en2cn"; var quizSize = 10
     val detailStack = ArrayList<Pair<WordEntry, String>>() // entry, mode core/full + progKey encoded mode|progKey

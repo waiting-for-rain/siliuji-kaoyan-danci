@@ -49,9 +49,9 @@ fun AppData.translateCache(): JSONObject = try {
 
 fun translateText(data: AppData, raw: String, dir: String): TranslateResult {
     val text = raw.trim()
-    if (text.isEmpty()) return TranslateResult.Fail("先输入要翻译的文字。")
+    if (text.isEmpty()) return TranslateResult.Fail("未输入文字。")
     if (text.length > TRANSLATE_MAX_CHARS)
-        return TranslateResult.Fail("太长了：一次最多 $TRANSLATE_MAX_CHARS 字，请分段翻译。")
+        return TranslateResult.Fail("一次最多 $TRANSLATE_MAX_CHARS 字。")
     val key = "$dir|$text"
     val cache = data.translateCache()
     cache.optString(key).takeIf { it.isNotEmpty() }
@@ -62,15 +62,15 @@ fun translateText(data: AppData, raw: String, dir: String): TranslateResult {
         val url = "https://api.mymemory.translated.net/get?q=" +
             URLEncoder.encode(chunk, "UTF-8") + "&langpair=" + URLEncoder.encode(pair, "UTF-8")
         val resp = Io.get(url, 20000)
-            ?: return TranslateResult.Fail("翻译失败：可能离线或网络不通，本地搜索不受影响，可重试。")
+            ?: return TranslateResult.Fail("翻译失败：网络不通。")
         val obj = try { JSONObject(resp) } catch (e: Exception) { null }
-            ?: return TranslateResult.Fail("翻译失败：接口返回异常，可重试。")
+            ?: return TranslateResult.Fail("翻译失败：接口异常。")
         val status = obj.optInt("responseStatus", 200)
         val translated = obj.optJSONObject("responseData")?.optString("translatedText") ?: ""
         if (status == 429 || translated.contains("YOU USED ALL AVAILABLE FREE TRANSLATIONS"))
-            return TranslateResult.Fail("今日免费翻译额度已用完，明天再试；本地搜索不受影响。")
+            return TranslateResult.Fail("今日免费翻译额度已用完。")
         if (translated.isBlank())
-            return TranslateResult.Fail("翻译失败：没有拿到译文，可重试。")
+            return TranslateResult.Fail("翻译失败：没有译文。")
         if (out.isNotEmpty()) out.append(" ")
         out.append(translated)
     }
@@ -113,9 +113,6 @@ fun TranslateSection(ui: Ui, data: AppData, holder: Holder, query: String,
         PrimaryBtn(ui, if (busy) "翻译中…" else "翻译", Modifier.width(110.dp),
             enabled = query.isNotBlank() && !busy, hapticsOn = hapticsOn(data)) { run() }
     }
-    Text("中文句子译英文、英文译中文；点「翻译」才联网（免费额度有限），" +
-        "一次最多 $TRANSLATE_MAX_CHARS 字。单个英文词以词典联想为主。",
-        fontSize = 12.sp, color = ui.muted, modifier = Modifier.padding(top = 6.dp))
     if (busy) { Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             SoftRing(ui); Spacer(Modifier.width(10.dp))
@@ -132,12 +129,12 @@ fun TranslateSection(ui: Ui, data: AppData, holder: Holder, query: String,
             Text(result, fontSize = 16.sp, lineHeight = 23.sp, color = ui.ink)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(ui, "复制译文", false, hapticsOn(data)) {
+                Chip(ui, "复制译文", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                     clipboard.setText(AnnotatedString(result)); holder.showToast("译文已复制") }
-                Chip(ui, "朗读译文", false, hapticsOn(data)) {
+                Chip(ui, "朗读译文", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                     ListenAudio.speed = data.listenSpeed()
                     ListenAudio.speak(ctx, result, data.listenAccent()) }
-                Chip(ui, "切换方向重译", false, hapticsOn(data)) {
+                Chip(ui, "切换方向重译", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                     dirOverride = if (dir == "zh-en") "en-zh" else "zh-en"
                     result = ""; error = "" } } } }
 }

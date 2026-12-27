@@ -289,8 +289,8 @@ fun SyncSection(ui: Ui, data: AppData, holder: Holder) {
                 ctx.contentResolver.openOutputStream(uri)?.use {
                     it.write(data.exportBackupJson().toByteArray()) }; true
             } catch (e: Exception) { false } }
-            note = if (ok) "JSON 备份已导出（不含登录令牌），请妥善保管。"
-                   else "导出失败，请换个位置重试。"
+            note = if (ok) "JSON 备份已导出。"
+                   else "导出失败。"
             holder.bump() } }
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -298,8 +298,8 @@ fun SyncSection(ui: Ui, data: AppData, holder: Holder) {
             val text = withContext(Dispatchers.IO) { try {
                 ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
             } catch (e: Exception) { null } }
-            note = if (text == null) "读取备份文件失败，本地数据未改动。"
-                   else data.importBackupJson(text) ?: "这不是本应用的备份文件，本地数据未改动。"
+            note = if (text == null) "读取备份文件失败。"
+                   else data.importBackupJson(text) ?: "不是本应用的备份文件。"
             holder.bump() } }
     fun runSync() {
         if (busy) return; busy = true; note = ""
@@ -309,14 +309,11 @@ fun SyncSection(ui: Ui, data: AppData, holder: Holder) {
     SectionTitle(ui, "数据同步", hapticsOn = hapticsOn(data))
     GlassCard(ui) {
         if (!data.syncConfigured()) {
-            Text("云端同步尚未配置：需开通腾讯云开发 CloudBase 免费环境后注入环境 ID" +
-                "（指引已备好）。未登录时数据仅保存在本机，卸载应用将清除且无法找回，" +
-                "请先用下方「导出 JSON 备份」兜底。",
+            Text("云端同步尚未配置。",
                 fontSize = 13.sp, lineHeight = 19.sp, color = ui.danger)
             Spacer(Modifier.height(12.dp))
         } else if (!data.syncLoggedIn()) {
-            Text("未登录：数据仅保存在本机，卸载将清除且无法找回。登录后一人一份云端数据，" +
-                "只同步学习状态，不传词库与音频。",
+            Text("未登录。",
                 fontSize = 13.sp, lineHeight = 19.sp, color = ui.danger)
             Spacer(Modifier.height(12.dp))
         }
@@ -325,7 +322,7 @@ fun SyncSection(ui: Ui, data: AppData, holder: Holder) {
             (if (CloudSync.hasPending(data)) " · 有待重试队列" else ""),
             fontSize = 14.sp, color = ui.ink)
         if (data.syncLoggedIn())
-            Text("已登录：${data.syncEmail()}（退出不清空本地，换账号也不自动清）",
+            Text("已登录：${data.syncEmail()}",
                 fontSize = 13.sp, color = ui.muted, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(14.dp))
         if (!data.syncLoggedIn()) {
@@ -373,7 +370,7 @@ fun SyncSection(ui: Ui, data: AppData, holder: Holder) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("自动同步", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
-                Text("启动检测与操作后异步同步，失败入队列重试", fontSize = 13.sp, color = ui.muted) }
+ }
             SwitchPill(ui, data.syncAuto(), hapticsOn(data)) {
                 data.prefs.put("cet-sync-auto", if (data.syncAuto()) "off" else "on")
                 data.save(); holder.bump() } }
@@ -390,12 +387,12 @@ fun SyncSection(ui: Ui, data: AppData, holder: Holder) {
             if (data.syncLoggedIn())
                 GhostBtn(ui, "退出登录", Modifier.weight(1f), hapticsOn = hapticsOn(data),
                     color = ui.danger) {
-                    CloudSync.logout(data); note = "已退出登录，本地数据保留。"; holder.bump() }
+                    CloudSync.logout(data); note = "已退出登录。"; holder.bump() }
             else Spacer(Modifier.weight(1f)) }
         if (busy) { Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SoftRing(ui); Spacer(Modifier.width(10.dp))
-                Text("同步中，不打断学习…", color = ui.muted, fontSize = 13.sp) } }
+                Text("同步中…", color = ui.muted, fontSize = 13.sp) } }
         if (note.isNotEmpty()) Text(note, fontSize = 13.sp, lineHeight = 19.sp,
             color = ui.muted, modifier = Modifier.padding(top = 12.dp))
     }

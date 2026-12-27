@@ -35,7 +35,7 @@ fun AudioBtns(ui: Ui, data: AppData, word: String) {
         label = "speakerRipple")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        listOf(2 to "🔊 美式", 1 to "🔊 英式").forEach { (type, label) ->
+        listOf(2 to "美式", 1 to "英式").forEach { (type, label) ->
             Box(contentAlignment = Alignment.Center) {
                 if (rippleT > 0.01f && rippleT < 0.99f) Box(Modifier.size(44.dp)
                     .graphicsLayer { val sc = 1f + rippleT * 0.9f; scaleX = sc; scaleY = sc
@@ -101,25 +101,22 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
                 usPh.takeIf { it.isNotEmpty() }?.let { "美 /$it/" },
                 ukPh.takeIf { it.isNotEmpty() }?.let { "英 /$it/" }).joinToString("   "),
                 fontSize = 14.sp, color = ui.muted, modifier = Modifier.padding(top = 4.dp))
-        else if (extrasLoaded)
-            Text("英美分开音标暂无（上方为词库音标），发音可点下方美式/英式",
-                fontSize = 12.sp, color = ui.muted, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(12.dp))
         AudioBtns(ui, data, entry.word)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val fav = data.isFavorite(entry.word)
-            Chip(ui, if (fav) "已收藏" else "收藏", fav, hapticsOn(data)) {
+            Chip(ui, if (fav) "已收藏" else "收藏", fav, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 data.prog(entry.word).put("favorite", !fav); data.save()
                 holder.showToast(if (fav) "已取消收藏" else "已收藏") }
-            Chip(ui, "加入自定义词本", false, hapticsOn(data)) {
+            Chip(ui, "加入自定义词本", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 if (data.addCustomWord(entry)) holder.showToast("已加入自定义词本")
                 else holder.showToast("自定义词本里已有这个词") }
         }
 
         SectionTitle(ui, "释义", hapticsOn = hapticsOn(data))
         GlassCard(ui) {
-            if (entry.meaning.isEmpty()) Text("词典里暂无这个词的释义，可以听发音。", color = ui.muted)
+            if (entry.meaning.isEmpty()) Text("暂无释义。", color = ui.muted)
             else if (mode == "core") {
                 Row { Badge(ui, "常考义项", ui.accent) }; Spacer(Modifier.height(8.dp))
                 coreSenses(data, entry).forEach { g ->
@@ -144,13 +141,13 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
 
         SectionTitle(ui, "例句", hapticsOn = hapticsOn(data))
         GlassCard(ui) {
-            if (entry.example.isEmpty()) Text("这个词在词库里暂无例句。", color = ui.muted)
+            if (entry.example.isEmpty()) Text("暂无例句。", color = ui.muted)
             else { Text(entry.example, fontFamily = PrintFont, fontSize = 16.sp, color = ui.ink)
                 if (entry.exampleCn.isNotEmpty())
                     Text(entry.exampleCn, fontSize = 14.sp, color = ui.muted,
                         modifier = Modifier.padding(top = 6.dp))
                 Spacer(Modifier.height(10.dp))
-                GhostBtn(ui, "🔊 朗读例句", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
+                GhostBtn(ui, "朗读例句", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
                     Audio.speakText(ctx, entry.example, 2) } }
         }
 
@@ -159,7 +156,7 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             when {
                 !extrasLoaded -> Text("正在加载…", color = ui.muted)
                 extras == null -> {
-                    Text("联想、近义词和常用短语这次没生成出来。", color = ui.muted)
+                    Text("加载失败。", color = ui.muted)
                     Spacer(Modifier.height(8.dp))
                     GhostBtn(ui, "重试", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
                         scope.launch { withContext(Dispatchers.IO) {
@@ -201,9 +198,6 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
                         Text(p.optString("trans"), fontSize = 14.sp, color = ui.muted)
                     } }
             }
-            if (extras?.optString("source") == "web")
-                Text("近义词与常用短语来自有道词典", fontSize = 12.sp, color = ui.muted,
-                    modifier = Modifier.padding(top = 8.dp))
         }
 
         SectionTitle(ui, "近义词", hapticsOn = hapticsOn(data))
@@ -234,18 +228,15 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
         SectionTitle(ui, "形近词", hapticsOn = hapticsOn(data))
         GlassCard(ui) {
             val sim = remember(entry.word) { similarWords(data, entry.word) }
-            if (sim.isEmpty()) Text("暂无拼写相近的词。", color = ui.muted)
+            if (sim.isEmpty()) Text("暂无。", color = ui.muted)
             else WrapChips(sim.map { it.word }) { w -> WordChip(ui, data, w, ::openWord) }
         }
 
         SectionTitle(ui, "易混辨析", hapticsOn = hapticsOn(data))
         GlassCard(ui) {
             val sim = remember(entry.word) { similarWords(data, entry.word) }
-            if (sim.isEmpty()) Text("暂无形近易混词。", color = ui.muted)
+            if (sim.isEmpty()) Text("暂无。", color = ui.muted)
             else {
-                Text("与拼写相近词的释义对照（本地形近计算；无人工辨析数据，不编造区别说明）。",
-                    fontSize = 12.sp, color = ui.muted)
-                Spacer(Modifier.height(8.dp))
                 (listOf(entry) + sim.take(4)).forEach { e ->
                     Row(Modifier.padding(vertical = 3.dp)) {
                         Text(e.word, fontFamily = PrintFont, fontWeight = FontWeight.Bold,
@@ -264,14 +255,11 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             val segs = (assoc as? JSONObject)?.optJSONArray("segments")
             if (!extrasLoaded) Text("正在加载…", color = ui.muted)
             else if (segs != null && segs.length() > 0) {
-                Text("暂无真实词根词缀数据；以下为现有联想拆分，仅作记忆辅助，不冒充词源。",
-                    fontSize = 12.sp, color = ui.muted)
-                Spacer(Modifier.height(8.dp))
                 WrapChips((0 until segs.length()).mapNotNull { i ->
                     segs.optJSONObject(i)?.let {
                         it.optString("letters") + " · " + it.optString("association") } },
                     maxCharsPerRow = 30) { label -> Badge(ui, label, ui.accent) }
-            } else Text("暂无真实词根词缀数据。", color = ui.muted)
+            } else Text("暂无。", color = ui.muted)
         }
 
         SectionTitle(ui, "我的笔记", hapticsOn = hapticsOn(data))
@@ -280,7 +268,7 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             Row(Modifier.buttonGlass(ui, 24.dp).focusGlow(ui, 24.dp)
                 .padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Box(Modifier.weight(1f)) {
-                    if (noteInput.isEmpty()) Text("写一句自己的记忆笔记…", color = ui.buttonMuted)
+                    if (noteInput.isEmpty()) Text("笔记…", color = ui.buttonMuted)
                     BasicTextField(noteInput, { noteInput = it }, singleLine = false,
                         textStyle = androidx.compose.ui.text.TextStyle(
                             color = ui.buttonInk, fontSize = 15.sp),
@@ -290,7 +278,7 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             Spacer(Modifier.height(10.dp))
             GhostBtn(ui, "保存笔记", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
                 data.prog(entry.word).put("note", noteInput.trim()); data.save()
-                holder.showToast("笔记已保存（本机）") }
+                holder.showToast("笔记已保存") }
         }
 
         SectionTitle(ui, "反义词", hapticsOn = hapticsOn(data))
@@ -310,12 +298,12 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
                 if (entry.cet6Addition) { Badge(ui, "六级新增词", ui.accent); Spacer(Modifier.height(8.dp)) }
                 val text = when {
                     p == null || !p.optBoolean("seen") ->
-                        "还没学过这个词" + if (p?.optBoolean("unfamiliar") == true) " · 生疏词" else ""
+                        "未学" + if (p?.optBoolean("unfamiliar") == true) " · 生疏" else ""
                     else -> buildString {
                         append("已背 ${p.optInt("seenCount")} 次 · 答错 ${p.optInt("wrong")} 次")
-                        if (p.optBoolean("unfamiliar")) append(" · 生疏（到期复习认识后移出）")
-                        if (p.optInt("stage") >= 6) append(" · 已掌握（艾宾浩斯第 6 阶段）")
-                        else append(" · 艾宾浩斯第 ${p.optInt("stage")} 阶段 · 当前复习间隔：${STAGE_LABELS[p.optInt("stage")]}")
+                        if (p.optBoolean("unfamiliar")) append(" · 生疏")
+                        if (p.optInt("stage") >= 6) append(" · 已掌握")
+                        else append(" · 第 ${p.optInt("stage")} 阶段 · ${STAGE_LABELS[p.optInt("stage")]}")
                         if (p.optString("next").isNotEmpty()) append(" · 下次复习 ${p.optString("next")}")
                     }
                 }

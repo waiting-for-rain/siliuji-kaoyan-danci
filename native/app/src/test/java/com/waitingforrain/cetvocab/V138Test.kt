@@ -92,7 +92,7 @@ class V138Test {
                     listOf(false, true).forEach { dark ->
                         val ui = Ui(p, dark)
                         PrimaryBtn(ui, "主-${p.id}-$dark", Modifier.fillMaxWidth()) { clicks++ }
-                        Chip(ui, "片-${p.id}-$dark", selected = dark) { clicks++ }
+                        Chip(ui, "片-${p.id}-$dark", selected = dark, hapticsOn = true, modifier = Modifier) { clicks++ }
                         SwitchPill(ui, on = dark) { clicks++ }
                     }
                 }

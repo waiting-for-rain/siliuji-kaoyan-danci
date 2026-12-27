@@ -238,7 +238,7 @@ class V139Test {
             androidx.compose.foundation.layout.Column {
                 PrimaryBtn(ui, "去刷题", androidx.compose.ui.Modifier.fillMaxWidth()) { clicks++ }
                 GhostBtn(ui, "重新同步", androidx.compose.ui.Modifier.fillMaxWidth()) { clicks += 10 }
-                Chip(ui, "四级", true) { clicks += 100 }
+                Chip(ui, "四级", true, true, androidx.compose.ui.Modifier) { clicks += 100 }
                 CircleBtn(ui, "☾", 48) { clicks += 1000 }
             }
         }

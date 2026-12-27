@@ -45,19 +45,19 @@ val BOOKS = listOf(
     BookDef("cet6-core", "六级核心", "六级核心", "cet6", "cet6-core", "core",
         "六级精选核心词汇", "原六级精选词库 2345 词"),
     BookDef("cet4-freq", "四级高频", "四级高频", "cet4", "cet4-core", "freq",
-        "先背最常考的四级词", "派生口径：四级精选库中 examfreq 考频 ≥40 的词，按考频降序；考频为约 200 套试卷词级出现次数"),
+        "先背最常考的四级词", "考频 ≥40 · 约 200 套试卷"),
     BookDef("cet6-freq", "六级高频", "六级高频", "cet6", "cet6-core", "freq",
-        "先背最常考的六级词", "派生口径：六级精选库中 examfreq 考频 ≥40 的词，按考频降序；考频为约 200 套试卷词级出现次数"),
+        "先背最常考的六级词", "考频 ≥40 · 约 200 套试卷"),
     BookDef("cet4-exam", "四级真题词", "四级真题", "cet4", "cet4-full", "exam",
-        "真题里出现过的四级词", "派生口径：四级完整库中 examfreq 考频 >0（约 200 套试卷中出现过）的词，按考频降序"),
+        "真题里出现过的四级词", "考频 >0 · 约 200 套试卷"),
     BookDef("cet6-exam", "六级真题词", "六级真题", "cet6", "cet6-full", "exam",
-        "真题里出现过的六级词", "派生口径：六级完整库中 examfreq 考频 >0（约 200 套试卷中出现过）的词，按考频降序"),
+        "真题里出现过的六级词", "考频 >0 · 约 200 套试卷"),
     BookDef("cet4-full", "四级大纲词", "四级大纲", "cet4", "cet4-full", "full",
         "官方大纲四级全部词汇", "原四级完整词库 4025 词"),
     BookDef("cet6-full", "六级大纲词", "六级大纲", "cet6", "cet6-full", "full",
         "官方大纲全部词汇，含六级新增词", "原六级完整词库 5278 词"),
     BookDef("custom", "自定义词本", "自定义", "cet4", "custom", "custom",
-        "自己添加的词，本地保存", "本地存 state.customWords，不上传")
+        "自己添加的词，本地保存", "本地")
 )
 fun bookById(id: String?) = BOOKS.firstOrNull { it.id == id }
 
@@ -208,13 +208,11 @@ fun BooksScreen(ui: Ui, data: AppData, holder: Holder) {
     var customInput by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         PageHead(ui, data, "词书选择")
-        Text("选一本正在背的词书；高频与真题词由现有考频数据派生，口径写在每张卡上。切换词书不丢进度。",
-            color = ui.muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 14.dp))
         SectionTitle(ui, "背诵范围", hapticsOn = hapticsOn(data))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("all" to "全部", "unfamiliar" to "只背不熟", "due" to "只复习到期", "new" to "只学新词")
+            listOf("all" to "全部", "unfamiliar" to "不熟", "due" to "到期", "new" to "新词")
                 .forEach { (id, label) ->
-                    Chip(ui, label, data.scopePref() == id, hapticsOn(data)) {
+                    Chip(ui, label, data.scopePref() == id, hapticsOn(data), modifier = Modifier.weight(1f)) {
                         data.prefs.put("cet-scope", id); data.save(); holder.bump() } }
         }
         Spacer(Modifier.height(16.dp))
@@ -236,8 +234,6 @@ fun BooksScreen(ui: Ui, data: AppData, holder: Holder) {
                         Spacer(Modifier.weight(1f))
                         Text("${list.size} 词 · 已学 $learned", fontSize = 13.sp, color = ui.buttonMuted)
                     }
-                    Text(book.desc, fontSize = 13.sp, color = ui.buttonMuted,
-                        modifier = Modifier.padding(top = 3.dp))
                     Text(book.sourceNote, fontSize = 11.sp, color = ui.buttonMuted,
                         modifier = Modifier.padding(top = 2.dp))
                     Spacer(Modifier.height(10.dp))
@@ -258,7 +254,7 @@ fun BooksScreen(ui: Ui, data: AppData, holder: Holder) {
                 .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    if (customInput.isEmpty()) Text("输入英文单词加入自定义词本…", color = ui.buttonMuted)
+                    if (customInput.isEmpty()) Text("英文单词…", color = ui.buttonMuted)
                     BasicTextField(customInput, { customInput = it }, singleLine = true,
                         textStyle = TextStyle(color = ui.buttonInk, fontSize = 16.sp),
                         modifier = Modifier.fillMaxWidth())
@@ -282,7 +278,7 @@ fun BooksScreen(ui: Ui, data: AppData, holder: Holder) {
             Column(Modifier.fillMaxWidth().padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("英汉词典", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = ui.buttonInk)
-                Text("$DICT_WORD_COUNT 词 · 只查词不背诵", fontSize = 13.sp, color = ui.buttonMuted,
+                Text("$DICT_WORD_COUNT 词", fontSize = 13.sp, color = ui.buttonMuted,
                     modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(10.dp))
                 Text("查单词", fontWeight = FontWeight.Bold, color = ui.link)
@@ -298,10 +294,10 @@ fun ReviewListScreen(ui: Ui, data: AppData, holder: Holder) {
     val due = data.dueWords()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         PageHead(ui, data, "复习列表") { holder.screen = "main"; holder.tab = "today"; holder.bump() }
-        Text("按艾宾浩斯曲线到期（1/2/4/7/15/30 天，强度可在设置调整）· 共 ${due.size} 词到期，生疏词排前面。",
-            color = ui.muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 14.dp))
+        Text("共 ${due.size} 词到期", color = ui.muted, fontSize = 14.sp,
+            modifier = Modifier.padding(bottom = 14.dp))
         if (due.isEmpty()) {
-            GlassCard(ui) { Text("今天没有到期的复习词，背新词去吧。", color = ui.muted) }
+            GlassCard(ui) { Text("今天没有到期的复习词。", color = ui.muted) }
         } else {
             PrimaryBtn(ui, "开始复习（${minOf(due.size, data.targetsReview())} 词）",
                 Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) { holder.startReview() }
@@ -326,7 +322,7 @@ fun ReviewListScreen(ui: Ui, data: AppData, holder: Holder) {
                         }
                     }
                 }
-                if (due.size > 100) Text("仅显示前 100 词", fontSize = 12.sp, color = ui.muted,
+                if (due.size > 100) Text("前 100 词", fontSize = 12.sp, color = ui.muted,
                     modifier = Modifier.padding(top = 8.dp))
             }
         }
@@ -410,17 +406,12 @@ fun WordbookScreen(ui: Ui, data: AppData, holder: Holder) {
         PageHead(ui, data, title) { holder.screen = "main"; holder.tab = "today"; holder.bump() }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             tabs.forEach { (id, label) ->
-                Chip(ui, label, holder.wordbookTab == id, hapticsOn(data)) {
+                Chip(ui, label, holder.wordbookTab == id, hapticsOn(data), modifier = Modifier.weight(1f)) {
                     holder.wordbookTab = id; holder.selectMode = false
                     holder.selectedWords.clear(); holder.bump() } }
         }
         Spacer(Modifier.height(12.dp))
-        Text(when (holder.wordbookTab) {
-            "wrong" -> "背词判错或刷题答错的词，错得多的排前面。"
-            "favorite" -> "详情页点「收藏」的词。"
-            "custom" -> "自己添加的词，本地保存。"
-            else -> "不认识的词；到期复习认识后自动移出，也可手动移除。"
-        } + " 共 ${entries.size} 词。", color = ui.muted, fontSize = 13.sp)
+        Text("共 ${entries.size} 词", color = ui.muted, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
         var importOpen by remember { mutableStateOf(false) }
         var importText by remember { mutableStateOf("") }
@@ -429,9 +420,6 @@ fun WordbookScreen(ui: Ui, data: AppData, holder: Holder) {
         if (importOpen) {
             Spacer(Modifier.height(10.dp))
             GlassCard(ui) {
-                Text("粘贴导出的生词本文本或每行一个单词，导入到当前列表（只增不减）。",
-                    fontSize = 13.sp, color = ui.muted)
-                Spacer(Modifier.height(10.dp))
                 Row(Modifier.buttonGlass(ui, 24.dp).focusGlow(ui, 24.dp)
                     .padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Box(Modifier.weight(1f)) {
@@ -524,11 +512,11 @@ fun WordbookScreen(ui: Ui, data: AppData, holder: Holder) {
                         }
                     }
                 }
-                if (entries.size > 200) Text("仅显示前 200 词，导出为全部",
+                if (entries.size > 200) Text("前 200 词",
                     fontSize = 12.sp, color = ui.muted, modifier = Modifier.padding(top = 8.dp))
             }
         } else {
-            GlassCard(ui) { Text("这里还空着。", color = ui.muted) }
+            GlassCard(ui) { Text("空。", color = ui.muted) }
         }
         Spacer(Modifier.height(110.dp))
     }
@@ -545,7 +533,7 @@ fun SettingsSpecSection(ui: Ui, data: AppData, holder: Holder) {
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("auto" to "跟随系统", "light" to "浅色", "dark" to "深色").forEach { (id, label) ->
-                Chip(ui, label, data.themeMode() == id, hapticsOn(data)) {
+                Chip(ui, label, data.themeMode() == id, hapticsOn(data), modifier = Modifier.weight(1f)) {
                     data.prefs.put("cet-theme-mode", id)
                     if (id == "auto") data.prefs.remove("cet-theme")
                     else data.prefs.put("cet-theme", id)
@@ -556,7 +544,7 @@ fun SettingsSpecSection(ui: Ui, data: AppData, holder: Holder) {
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0.9f to "小", 1f to "标准", 1.1f to "大", 1.2f to "特大").forEach { (v, label) ->
-                Chip(ui, label, kotlin.math.abs(data.fontScale() - v) < 0.01f, hapticsOn(data)) {
+                Chip(ui, label, kotlin.math.abs(data.fontScale() - v) < 0.01f, hapticsOn(data), modifier = Modifier.weight(1f)) {
                     data.prefs.put("cet-font-scale", v.toString()); data.save(); holder.bump() } }
         }
         Spacer(Modifier.height(14.dp)); DividerLine(ui); Spacer(Modifier.height(14.dp))
@@ -564,7 +552,7 @@ fun SettingsSpecSection(ui: Ui, data: AppData, holder: Holder) {
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0.75f to "慢速", 1f to "标准", 1.25f to "快速").forEach { (v, label) ->
-                Chip(ui, label, kotlin.math.abs(data.speechRate() - v) < 0.01f, hapticsOn(data)) {
+                Chip(ui, label, kotlin.math.abs(data.speechRate() - v) < 0.01f, hapticsOn(data), modifier = Modifier.weight(1f)) {
                     data.prefs.put("cet-speech-rate", v.toString())
                     Audio.rate = v; data.save(); holder.bump() } }
         }
@@ -572,7 +560,7 @@ fun SettingsSpecSection(ui: Ui, data: AppData, holder: Holder) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("自动播放发音", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
-                Text("出词时自动播美式+英式", fontSize = 13.sp, color = ui.muted) }
+ }
             SwitchPill(ui, data.autoPlay(), hapticsOn(data)) {
                 data.prefs.put("cet-autoplay", if (data.autoPlay()) "off" else "on")
                 data.save(); holder.bump() }
@@ -581,28 +569,26 @@ fun SettingsSpecSection(ui: Ui, data: AppData, holder: Holder) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("动画", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
-                Text("滑动/按压/火苗等全部动效总开关", fontSize = 13.sp, color = ui.muted) }
+ }
             SwitchPill(ui, data.animOn(), hapticsOn(data)) {
                 data.prefs.put("cet-anim", if (data.animOn()) "off" else "on")
                 data.save(); holder.bump() }
         }
         Spacer(Modifier.height(14.dp)); DividerLine(ui); Spacer(Modifier.height(14.dp))
         Text("复习强度", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
-        Text("艾宾浩斯间隔 1/2/4/7/15/30 天为标准档；强档缩短间隔多复习，轻档拉长间隔。",
-            fontSize = 13.sp, color = ui.muted)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("gentle" to "轻", "standard" to "标准", "intensive" to "强").forEach { (id, label) ->
                 Chip(ui, label,
                     data.prefs.optString("cet-review-intensity").ifEmpty { "standard" } == id,
-                    hapticsOn(data)) {
+                    hapticsOn(data), modifier = Modifier.weight(1f)) {
                     data.prefs.put("cet-review-intensity", id); data.save(); holder.bump() } }
         }
         Spacer(Modifier.height(14.dp)); DividerLine(ui); Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("复习提醒", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
-                Text("每天到点提醒背词（本地通知）", fontSize = 13.sp, color = ui.muted) }
+ }
             SwitchPill(ui, data.reminderOn(), hapticsOn(data)) {
                 val next = !data.reminderOn()
                 data.prefs.put("cet-reminder", if (next) "on" else "off"); data.save()
@@ -614,12 +600,10 @@ fun SettingsSpecSection(ui: Ui, data: AppData, holder: Holder) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("08:00", "12:30", "20:00", "21:30").forEach { t ->
-                    Chip(ui, t, data.reminderTime() == t, hapticsOn(data)) {
+                    Chip(ui, t, data.reminderTime() == t, hapticsOn(data), modifier = Modifier.weight(1f)) {
                         data.prefs.put("cet-reminder-time", t); data.save()
                         Reminder.schedule(ctx, t); holder.bump() } }
             }
-            Text("若通知没出现，请在系统设置里允许本应用通知。", fontSize = 12.sp, color = ui.muted,
-                modifier = Modifier.padding(top = 8.dp))
         }
     }
     SectionTitle(ui, "每日目标", hapticsOn = hapticsOn(data))

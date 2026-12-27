@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +76,7 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
             Spacer(Modifier.height(18.dp))
             if (s.phase == "self") {
                 val steps = holder.hintSteps(item)
-                GlassCard(ui, Modifier
+                GlassCard(ui, Modifier.testTag("learnCard")
                     .offset { IntOffset((dragX * 0.55f).roundToInt(), 0) } // 跟手轻微阻尼
                     .pointerInput(item.w.word, s.phase) {
                         detectHorizontalDragGestures(
@@ -101,7 +102,7 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                                     is org.json.JSONObject -> a.optString("story")
                                     is String -> a else -> "" }
                                 withContext(Dispatchers.Main) {
-                                    assocHint = story.ifEmpty { "这个词暂无联想提示。" } } } }
+                                    assocHint = story.ifEmpty { "暂无。" } } } }
                         }
                         holder.bump()
                     }
@@ -119,9 +120,6 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                         Text("听音辨词", fontSize = 34.sp, fontWeight = FontWeight.Bold,
                             color = ui.ink, textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth())
-                        Text("先听发音，在心里拼出这个词", fontSize = 14.sp, color = ui.muted,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                     } else if (hideWord && s.mode == "dictation") {
                         Text("默写自测", fontSize = 15.sp, color = ui.muted,
                             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
@@ -152,7 +150,7 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                             verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) {
                                 if (dictInput.isEmpty())
-                                    Text("在这里拼写这个词…", color = ui.buttonMuted)
+                                    Text("拼写…", color = ui.buttonMuted)
                                 BasicTextField(dictInput, { dictInput = it }, singleLine = true,
                                     textStyle = androidx.compose.ui.text.TextStyle(
                                         color = ui.buttonInk, fontSize = 17.sp),
@@ -183,13 +181,8 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                                 modifier = Modifier.padding(vertical = 6.dp))
                         }
                     }
-                    Text(when {
-                        s.mode == "listen" && !revealed -> "听不清可点发音重听 · 想不起来点下方「显示单词」"
-                        s.mode == "dictation" && !revealed -> "遮住释义回忆拼写 · 拼对算认识，拼错进生词本"
-                        s.hintLevel == 0 -> "先想一想 · 点卡片看提示 · 右滑认识 / 左滑不认识"
-                        s.hintLevel < steps.size -> "已用提示 · 再点卡片看下一级提示"
-                        else -> "已用提示 · 点「认识」将按不认识处理" },
-                        fontSize = 13.sp, color = ui.muted, textAlign = TextAlign.Center,
+                    if (s.hintUsed) Text("已用提示", fontSize = 13.sp, color = ui.muted,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
                 }
                 Spacer(Modifier.height(14.dp))
@@ -264,9 +257,8 @@ fun SummaryScreen(ui: Ui, data: AppData, holder: Holder) {
             SessionHead(ui, data, holder)
             PageHead(ui, data, "第 ${s.roundNo} 组小结")
             val unknown = s.round.count { s.map[it.w.word]?.everUnknown == true }
-            Text(if (unknown > 0)
-                "第 ${s.roundNo} 组背完了。本组 ${s.round.size} 个词，其中 $unknown 个曾不认识（红标），已进生疏名单、后续组还会再现巩固。"
-                else "第 ${s.roundNo} 组背完了，全部认识。",
+            Text(if (unknown > 0) "${s.round.size} 个词 · $unknown 个曾不认识"
+                else "${s.round.size} 个词 · 全部认识",
                 color = ui.muted, modifier = Modifier.padding(bottom = 14.dp))
             GlassCard(ui) {
                 s.round.forEachIndexed { i, item ->
@@ -281,7 +273,7 @@ fun SummaryScreen(ui: Ui, data: AppData, holder: Holder) {
                                 color = if (red) ui.danger else ui.ink)
                             Text(shortMeaning(data, item.w), fontSize = 13.sp, color = ui.muted)
                         }
-                        if (red) Badge(ui, "曾不认识 · 还会再现", ui.danger)
+                        if (red) Badge(ui, "曾不认识", ui.danger)
                         else if (m.judgment == "easy") Badge(ui, "太简单", ui.green)
                     }
                 }
@@ -308,9 +300,8 @@ fun LearnDoneScreen(ui: Ui, data: AppData, holder: Holder) {
         FlameGraphic(flameLevel(data.streak()), 130, data.streak(), ui.dark)
         Text("背完了", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = ui.ink)
         if (s != null) Text(
-            "${s.total} 个词都背完了。认识 ${s.knownMarks} 个 · 不认识 ${s.unknownMarks} 个" +
-            (if (s.easyMarks > 0) " · 太简单 ${s.easyMarks} 个" else "") +
-            "，不认识的词已加入「生疏」名单，明天再见。",
+            "${s.total} 个词 · 认识 ${s.knownMarks} 个 · 不认识 ${s.unknownMarks} 个" +
+            (if (s.easyMarks > 0) " · 太简单 ${s.easyMarks} 个" else ""),
             color = ui.muted, textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 12.dp, bottom = 26.dp))
         PrimaryBtn(ui, "返回", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
@@ -325,36 +316,36 @@ fun QuizSetup(ui: Ui, data: AppData, holder: Holder) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, "刷题")
-        Text("选词测试 · 正在备考${data.currentBook().short} · 已学 ${counts[1]} 词" +
+        Text("${data.currentBook().short} · 已学 ${counts[1]} 词" +
             (data.stats().let { if (it.accuracy >= 0) " · 累计正确率 ${it.accuracy}%" else "" }),
             color = ui.muted, modifier = Modifier.padding(bottom = 6.dp))
         SectionTitle(ui, "范围", hapticsOn = hapticsOn(data))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Chip(ui, "学过的词", holder.quizScope == "learned", hapticsOn(data)) {
+            Chip(ui, "学过的词", holder.quizScope == "learned", hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.quizScope = "learned"; holder.bump() }
-            Chip(ui, "只练生疏词", holder.quizScope == "unfamiliar", hapticsOn(data)) {
+            Chip(ui, "只练生疏词", holder.quizScope == "unfamiliar", hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.quizScope = "unfamiliar"; holder.bump() }
-            Chip(ui, "整个词库", holder.quizScope == "all", hapticsOn(data)) {
+            Chip(ui, "整个词库", holder.quizScope == "all", hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.quizScope = "all"; holder.bump() }
         }
         SectionTitle(ui, "题型", hapticsOn = hapticsOn(data))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Chip(ui, "看英选中", holder.quizType == "en2cn", hapticsOn(data)) {
+            Chip(ui, "看英选中", holder.quizType == "en2cn", hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.quizType = "en2cn"; holder.bump() }
-            Chip(ui, "看中选英", holder.quizType == "cn2en", hapticsOn(data)) {
+            Chip(ui, "看中选英", holder.quizType == "cn2en", hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.quizType = "cn2en"; holder.bump() }
-            Chip(ui, "混合", holder.quizType == "mixed", hapticsOn(data)) {
+            Chip(ui, "混合", holder.quizType == "mixed", hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.quizType = "mixed"; holder.bump() }
         }
         SectionTitle(ui, "题量", hapticsOn = hapticsOn(data))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(10, 20, 30).forEach { n ->
-                Chip(ui, "$n 题", holder.quizSize == n, hapticsOn(data)) {
+                Chip(ui, "$n 题", holder.quizSize == n, hapticsOn(data), modifier = Modifier.weight(1f)) {
                     holder.quizSize = n; holder.bump() } }
         }
         Spacer(Modifier.height(26.dp))
         val poolSize = holder.quizPool(holder.quizScope).size
-        if (poolSize < 4) Text("这个范围里只有 $poolSize 个词，至少需要 4 个才能出题。先去背一组新词吧。",
+        if (poolSize < 4) Text("只有 $poolSize 个词，至少需要 4 个。",
             color = ui.danger, modifier = Modifier.padding(bottom = 14.dp))
         PrimaryBtn(ui, "开始刷题", Modifier.fillMaxWidth(), enabled = poolSize >= 4,
             hapticsOn = hapticsOn(data)) {
@@ -388,9 +379,6 @@ fun QuizRun(ui: Ui, data: AppData, holder: Holder) {
         ProgressBar(ui, q.qs.count { it.picked != null }.toFloat() / q.qs.size)
         Spacer(Modifier.height(20.dp))
         GlassCard(ui) {
-            Text(if (qq.type == "en2cn") "选择正确释义" else "选择对应单词",
-                fontSize = 13.sp, color = ui.muted)
-            Spacer(Modifier.height(10.dp))
             Text(qq.stem, fontFamily = if (qq.type == "en2cn") PrintFont else null,
                 fontSize = if (qq.type == "en2cn") 40.sp else 20.sp,
                 fontWeight = FontWeight.Bold, color = ui.ink)
@@ -457,7 +445,7 @@ fun QuizResult(ui: Ui, data: AppData, holder: Holder) {
         Text("正确率 ${if (q.qs.isEmpty()) 0 else Math.round(q.correct * 100.0 / q.qs.size)}%",
             color = ui.muted, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
         if (wrong.isNotEmpty()) {
-            Text("答错的 ${wrong.size} 个词已加入「生疏」名单。", color = ui.danger)
+            Text("答错 ${wrong.size} 个词", color = ui.danger)
             Spacer(Modifier.height(14.dp))
             GlassCard(ui) {
                 wrong.forEachIndexed { i, qq ->

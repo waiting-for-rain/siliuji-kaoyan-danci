@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -47,11 +48,12 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-// ===== 听力训练（先出图不打版）=====
-// 素材诚实：本应用没有四六级真题听力音频/篇章素材，绝不冒充真题。
-// 单词音频=有道 dictvoice（可下载缓存）；短句/篇章/泛听=词库例句与今日短文
-// 组合的练习素材，界面标注来源，朗读用设备 TTS（离线可用性取决于设备语音包）。
-// 答错/陌生词按设置自动进生词本并重置艾宾浩斯阶段、次日到期复习。
+// ===== 听力训练（v1.46 重构：宁少而全通）=====
+// 单词听音=有道 dictvoice（真机已验证可用，不动）；短句/篇章/泛听改用
+// Tatoeba 真人例句录音（CC BY 2.0 FR，署名作者，联网流式+本机缓存），
+// 旧版三板块全靠设备 TTS，真机无英文语音包时全程没声——这是根因。
+// 音频流失败/超时自动回退设备 TTS，不许点了没反应。非四六级真题，界面明示。
+// 答错按设置自动进生词本并重置艾宾浩斯阶段、次日到期复习。
 
 // ---------- 设置读取 ----------
 fun AppData.listenAutoUnknown() = prefs.optString("cet-listen-auto-unknown") != "off"
@@ -211,6 +213,7 @@ object ListenAudio {
     private var gen = 0
     private var startedAt = 0L; private var estMs = 1L; private var pausedAt = 0L
     private var lastText = ""; private var lastType = 2
+    private var pauseRequested = false
     private var onDone: (() -> Unit)? = null
 
     fun cacheFile(ctx: Context, word: String, type: Int): File {
@@ -266,12 +269,14 @@ object ListenAudio {
     }
     fun playWord(ctx: Context, word: String, type: Int, done: () -> Unit = {}) {
         stopInternal(); val g = ++gen; label = word; currentKey = "word:$word"; onDone = done
+        lastText = word; lastType = type; pauseRequested = false; playing = true; progress = 0f
         val mp = MediaPlayer(); player = mp
         var prepared = false; var fellBack = false
         fun fallback() {
             if (fellBack || g != gen) return; fellBack = true
             try { mp.release() } catch (e: Exception) { }
             if (player === mp) player = null
+            if (pauseRequested) { playing = false; return }
             speak(ctx, word, type, done)
         }
         try {
@@ -286,7 +291,7 @@ object ListenAudio {
                 prepared = true
                 try { it.playbackParams = it.playbackParams.setSpeed(speed) } catch (e: Exception) { }
                 estMs = max(1, it.duration).toLong(); startedAt = System.currentTimeMillis()
-                playing = true; it.start() } }
+                if (pauseRequested) playing = false else { playing = true; it.start() } } }
             mp.setOnCompletionListener { if (g == gen) { playing = false; progress = 1f; done() } }
             mp.setOnErrorListener { _, _, _ -> fallback(); true }
             mp.prepareAsync()
@@ -296,8 +301,57 @@ object ListenAudio {
                 if (!prepared && g == gen) fallback() }, 4000)
         } catch (e: Exception) { fallback() }
     }
+    // 真人录音流式播放（Tatoeba）：缓存命中播本地，否则流式播并后台存一份；
+    // 7 秒未就绪/报错回退设备 TTS，绝不静默没声。
+    fun playUrl(ctx: Context, url: String, key: String, fallbackText: String,
+                type: Int, done: () -> Unit = {}) {
+        stopInternal(); val g = ++gen; label = fallbackText; currentKey = key
+        lastText = fallbackText; lastType = type; onDone = done; pauseRequested = false
+        val cache = File(File(ctx.filesDir, "listening-cache").apply { mkdirs() },
+            "url-" + url.hashCode().toString().replace("-", "n") + ".mp3")
+        val mp = MediaPlayer(); player = mp
+        var prepared = false; var fellBack = false
+        fun fallback() {
+            if (fellBack || g != gen) return; fellBack = true
+            try { mp.release() } catch (e: Exception) { }
+            if (player === mp) player = null
+            if (pauseRequested) { playing = false; return }
+            speak(ctx, fallbackText, type, done)
+        }
+        try {
+            mp.setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            if (cache.length() > 1024) mp.setDataSource(cache.absolutePath)
+            else {
+                mp.setDataSource(url)
+                Thread {
+                    try {
+                        val bytes = URL(url).openConnection().apply {
+                            connectTimeout = 12000; readTimeout = 12000
+                            setRequestProperty("User-Agent", "Mozilla/5.0")
+                        }.getInputStream().use { it.readBytes() }
+                        if (bytes.size > 1024) {
+                            val tmp = File(cache.absolutePath + ".tmp")
+                            tmp.writeBytes(bytes); tmp.renameTo(cache) }
+                    } catch (e: Exception) { }
+                }.start()
+            }
+            mp.setOnPreparedListener { if (g == gen) {
+                prepared = true
+                try { it.playbackParams = it.playbackParams.setSpeed(speed) } catch (e: Exception) { }
+                estMs = max(1, it.duration).toLong(); startedAt = System.currentTimeMillis()
+                if (pauseRequested) playing = false else { playing = true; it.start() } } }
+            mp.setOnCompletionListener { if (g == gen) { playing = false; progress = 1f; done() } }
+            mp.setOnErrorListener { _, _, _ -> fallback(); true }
+            playing = true; progress = 0f
+            mp.prepareAsync()
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (!prepared && g == gen) fallback() }, 7000)
+        } catch (e: Exception) { fallback() }
+    }
     fun speak(ctx: Context, text: String, type: Int, done: () -> Unit = {}) {
-        stopInternal(); val g = ++gen; label = text; currentKey = "tts:$text"
+        stopInternal(); val g = ++gen; label = text; currentKey = "tts:$text"; pauseRequested = false
         lastText = text; lastType = type; onDone = done
         ensureTts(ctx)
         estMs = max(800L, (text.length * 62L / speed).toLong())
@@ -341,11 +395,13 @@ object ListenAudio {
         return progress
     }
     fun pause() {
+        pauseRequested = true
         try { player?.pause() } catch (e: Exception) { }
         try { tts?.stop() } catch (e: Exception) { } // TTS 无暂停：停在当前估算进度，继续时从该处重读
         pendingSpeak = null; pausedAt = System.currentTimeMillis(); playing = false
     }
     fun resume(ctx: Context) {
+        pauseRequested = false
         val mp = player
         if (mp != null) { try { mp.start(); playing = true; return } catch (e: Exception) { } }
         if (lastText.isNotEmpty()) {
@@ -373,7 +429,240 @@ object ListenAudio {
         try { tts?.stop() } catch (e: Exception) { }
         playing = false
     }
-    fun stop() { gen++; pendingSpeak = null; stopInternal(); progress = 0f; label = ""; currentKey = "" }
+    fun stop() { gen++; pendingSpeak = null; pauseRequested = false; stopInternal(); progress = 0f; label = ""; currentKey = "" }
+}
+
+// ---------- Tatoeba 真人例句（CC BY 2.0 FR，署名作者，联网流式+缓存）----------
+data class TatoebaItem(val id: Int, val en: String, val cn: String, val author: String) {
+    val audioUrl get() = "https://audio.tatoeba.org/sentences/eng/$id.mp3"
+}
+object TatoebaBank {
+    private var cache: List<TatoebaItem>? = null
+    fun load(ctx: Context): List<TatoebaItem> {
+        cache?.let { return it }
+        val list = try {
+            val text = ctx.assets.open("data/tatoeba.json").bufferedReader().use { it.readText() }
+            val arr = JSONArray(text)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                TatoebaItem(o.optInt("id"), o.optString("en"), o.optString("cn"),
+                    o.optString("author").ifEmpty { "Tatoeba contributor" })
+            }.filter { it.id > 0 && it.en.isNotEmpty() && it.cn.isNotEmpty() }
+        } catch (e: Exception) { emptyList() }
+        cache = list; return list
+    }
+}
+fun playTatoeba(ctx: Context, item: TatoebaItem, done: () -> Unit = {}) =
+    ListenAudio.playUrl(ctx, item.audioUrl, "tatoeba:${item.id}", item.en, 2, done)
+fun markSentenceWrong(data: AppData, item: TatoebaItem) {
+    val kw = item.en.lowercase().split(Regex("[^a-z']+"))
+        .filter { it.length >= 5 }.maxByOrNull { it.length } ?: return
+    data.markListenWrong(resolveEntry(data, kw.trim('\'')))
+}
+
+@Composable
+fun SpeedRow(ui: Ui, data: AppData, holder: Holder, onPick: (Float) -> Unit = {}) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LISTEN_SPEEDS.forEach { s ->
+            Chip(ui, "${s}x", abs(data.listenSpeed() - s) < 0.01f, hapticsOn(data),
+                modifier = Modifier.weight(1f)) {
+                data.prefs.put("cet-listen-speed", s.toString()); data.save()
+                ListenAudio.speed = s; AmbientQueue.speed = s; onPick(s); holder.bump() }
+        }
+    }
+}
+
+@Composable
+fun CnOptions(ui: Ui, data: AppData, options: List<String>, answer: String,
+              picked: String?, judged: Boolean?, onPick: (String) -> Unit) {
+    options.forEach { opt ->
+        val isPicked = picked == opt
+        LiquidSurface(ui, Modifier.fillMaxWidth().padding(bottom = 8.dp).height(54.dp)
+            .testTag("cnOption"),
+            radius = 999.dp, selected = isPicked, hapticsOn = hapticsOn(data),
+            onClick = { if (judged == null) onPick(opt) }) {
+            Text(opt + when { judged != null && opt == answer -> "  ✓"
+                    isPicked && judged == false -> "  ✕"; else -> "" },
+                fontSize = 15.sp, color = ui.buttonInk, maxLines = 2,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+    }
+}
+
+// ---------- 短句训练（真人句：听句选意思，一屏答完）----------
+@Composable
+fun SentenceQuiz(ui: Ui, data: AppData, holder: Holder) {
+    val ctx = LocalContext.current
+    val items = remember(holder.listenRun) { TatoebaBank.load(ctx).shuffled().take(10) }
+    var idx by remember(holder.listenRun) { mutableIntStateOf(0) }
+    var picked by remember(holder.listenRun) { mutableStateOf<String?>(null) }
+    var judged by remember(holder.listenRun) { mutableStateOf<Boolean?>(null) }
+    var correct by remember(holder.listenRun) { mutableIntStateOf(0) }
+    var reveal by remember(holder.listenRun) { mutableStateOf(false) }
+    var playingUi by remember { mutableStateOf(false) }
+    val startedAt = remember(holder.listenRun) { System.currentTimeMillis() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { while (true) { delay(250); playingUi = ListenAudio.playing } }
+    if (items.isEmpty()) {
+        Column(Modifier.fillMaxSize().padding(24.dp)) {
+            PageHead(ui, data, "短句训练") { holder.screen = "main"; holder.tab = "listen"; holder.bump() }
+            Text("素材加载失败。", color = ui.muted) }
+        return
+    }
+    val item = items[idx]
+    val options = remember(holder.listenRun, idx) {
+        val distract = TatoebaBank.load(ctx).filter { it.cn != item.cn }
+            .shuffled(kotlin.random.Random(item.id)).distinctBy { it.cn }.take(3).map { it.cn }
+        (listOf(item.cn) + distract).shuffled(kotlin.random.Random(item.id * 7)) }
+    fun play() { ListenAudio.speed = data.listenSpeed(); playTatoeba(ctx, item) }
+    LaunchedEffect(holder.listenRun, idx) { play() }
+    fun finish() {
+        data.recordListening("sentence", "短句训练 · 真人例句",
+            ((System.currentTimeMillis() - startedAt) / 1000).toInt(),
+            items.size, correct, items.size, emptyList())
+        holder.listen = ListenSession("sentence", "blind", "短句训练", emptyList())
+            .apply { total = items.size; this.correct = correct }
+        holder.passage = null; holder.screen = "listenReview"; holder.bump()
+    }
+    fun next() {
+        ListenAudio.stop()
+        if (idx + 1 >= items.size) finish()
+        else { idx++; picked = null; judged = null; reveal = false }
+    }
+    fun judge(opt: String) {
+        if (judged != null) return
+        picked = opt; val ok = opt == item.cn; judged = ok; reveal = true
+        if (ok) { correct++
+            val at = idx; scope.launch { delay(900)
+                if (idx == at && judged == true) next() } }
+        else markSentenceWrong(data, item)
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 4.dp)) {
+        PageHead(ui, data, "短句训练") {
+            ListenAudio.stop(); holder.screen = "main"; holder.tab = "listen"; holder.bump() }
+        Text("第 ${idx + 1} / ${items.size} 题 · 已对 $correct 题 · Tatoeba CC BY · ${item.author}",
+            color = ui.muted, fontSize = 13.sp, maxLines = 1)
+        Spacer(Modifier.height(8.dp))
+        ProgressBar(ui, (idx + 1).toFloat() / items.size)
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
+            CircleBtn(ui, if (playingUi) "⏸" else "▶", 72, hapticsOn(data)) {
+                if (playingUi) ListenAudio.pause() else play() }
+            Spacer(Modifier.width(16.dp))
+            Chip(ui, "重播", false, hapticsOn(data)) { play() }
+            Spacer(Modifier.width(8.dp))
+            Chip(ui, if (reveal) "藏原文" else "看原文", reveal, hapticsOn(data)) { reveal = !reveal }
+        }
+        Spacer(Modifier.height(12.dp))
+        SpeedRow(ui, data, holder)
+        Spacer(Modifier.height(16.dp))
+        Text("选意思", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
+        Spacer(Modifier.height(10.dp))
+        CnOptions(ui, data, options, item.cn, picked, judged) { judge(it) }
+        Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.CenterStart) {
+            if (reveal) Column {
+                Text(item.en, fontFamily = PrintFont, fontSize = 15.sp, color = ui.ink, maxLines = 2)
+                Text(item.cn, fontSize = 13.sp, color = ui.muted, maxLines = 1) }
+            else Text("", fontSize = 13.sp, color = ui.muted)
+        }
+        Spacer(Modifier.weight(1f))
+        PrimaryBtn(ui, if (idx + 1 >= items.size) "完成看复盘" else "下一题",
+            Modifier.fillMaxWidth(), enabled = judged != null, hapticsOn = hapticsOn(data)) { next() }
+        Spacer(Modifier.height(14.dp))
+    }
+}
+
+// ---------- 篇章练习（连听 5 句真人录音，逐题选意思，一屏）----------
+@Composable
+fun PassageQuiz(ui: Ui, data: AppData, holder: Holder) {
+    val ctx = LocalContext.current
+    val items = remember(holder.listenRun) { TatoebaBank.load(ctx).shuffled().take(5) }
+    var qIdx by remember(holder.listenRun) { mutableIntStateOf(0) }
+    var picked by remember(holder.listenRun) { mutableStateOf<String?>(null) }
+    var judged by remember(holder.listenRun) { mutableStateOf<Boolean?>(null) }
+    var correct by remember(holder.listenRun) { mutableIntStateOf(0) }
+    var playingAll by remember(holder.listenRun) { mutableStateOf(false) }
+    var playingUi by remember { mutableStateOf(false) }
+    val startedAt = remember(holder.listenRun) { System.currentTimeMillis() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { while (true) { delay(250); playingUi = ListenAudio.playing } }
+    if (items.isEmpty()) {
+        Column(Modifier.fillMaxSize().padding(24.dp)) {
+            PageHead(ui, data, "篇章练习") { holder.screen = "main"; holder.tab = "listen"; holder.bump() }
+            Text("真人例句素材加载失败。", color = ui.muted) }
+        return
+    }
+    val item = items[qIdx]
+    val options = remember(holder.listenRun, qIdx) {
+        val distract = TatoebaBank.load(ctx).filter { it.cn != item.cn }
+            .shuffled(kotlin.random.Random(item.id + 3)).distinctBy { it.cn }.take(3).map { it.cn }
+        (listOf(item.cn) + distract).shuffled(kotlin.random.Random(item.id * 11)) }
+    fun playOne(i: Int, chain: Boolean = false) {
+        ListenAudio.speed = data.listenSpeed()
+        playTatoeba(ctx, items[i]) {
+            if (chain && playingAll) {
+                if (i + 1 < items.size) playOne(i + 1, true) else playingAll = false } }
+    }
+    LaunchedEffect(holder.listenRun) { playingAll = true; playOne(0, true) }
+    fun finish() {
+        data.recordListening("passage", "篇章练习 · 真人例句组",
+            ((System.currentTimeMillis() - startedAt) / 1000).toInt(),
+            items.size, correct, items.size, emptyList())
+        holder.listen = ListenSession("passage", "group", "篇章练习", emptyList())
+            .apply { total = items.size; this.correct = correct }
+        holder.passage = null; holder.screen = "listenReview"; holder.bump()
+    }
+    fun next() {
+        ListenAudio.stop(); playingAll = false
+        if (qIdx + 1 >= items.size) finish()
+        else { qIdx++; picked = null; judged = null }
+    }
+    fun judge(opt: String) {
+        if (judged != null) return
+        picked = opt; val ok = opt == item.cn; judged = ok
+        if (ok) { correct++; val at = qIdx
+            scope.launch { delay(900); if (qIdx == at && judged == true) next() } }
+        else markSentenceWrong(data, item)
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 4.dp)) {
+        PageHead(ui, data, "篇章练习") {
+            ListenAudio.stop(); holder.screen = "main"; holder.tab = "listen"; holder.bump() }
+        Text("第 ${qIdx + 1}/${items.size} 题 · Tatoeba CC BY",
+            color = ui.muted, fontSize = 13.sp, maxLines = 2)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircleBtn(ui, if (playingUi) "⏸" else "▶", 60, hapticsOn(data)) {
+                if (playingUi) { ListenAudio.pause(); playingAll = false }
+                else { playingAll = true; playOne(qIdx, true) } }
+            PrimaryBtn(ui, "从头连听整组", Modifier.weight(1f), hapticsOn = hapticsOn(data)) {
+                playingAll = true; playOne(0, true) }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items.forEachIndexed { i, _ ->
+                Chip(ui, "第${i + 1}句", i == qIdx, hapticsOn(data),
+                    modifier = Modifier.weight(1f)) { playingAll = false; playOne(i) } }
+        }
+        Spacer(Modifier.height(10.dp))
+        SpeedRow(ui, data, holder)
+        Spacer(Modifier.height(14.dp))
+        Text("第 ${qIdx + 1} 句 · 选意思", fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold, color = ui.ink)
+        Spacer(Modifier.height(10.dp))
+        CnOptions(ui, data, options, item.cn, picked, judged) { judge(it) }
+        Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.CenterStart) {
+            if (judged != null) Column {
+                Text(item.en, fontFamily = PrintFont, fontSize = 15.sp, color = ui.ink, maxLines = 2)
+                Text("${item.author}", fontSize = 12.sp, color = ui.muted) }
+            else Text("", fontSize = 13.sp, color = ui.muted)
+        }
+        Spacer(Modifier.weight(1f))
+        PrimaryBtn(ui, if (qIdx + 1 >= items.size) "完成看复盘" else "下一题",
+            Modifier.fillMaxWidth(), enabled = judged != null, hapticsOn = hapticsOn(data)) { next() }
+        Spacer(Modifier.height(14.dp))
+    }
 }
 
 // ---------- 泛听前台播放（不允许后台播放，2026-12-26 用户定）----------
@@ -382,6 +671,7 @@ object ListenAudio {
 // 无前台服务、无播放通知、无锁屏/耳机线控。
 object AmbientQueue {
     var items: List<Pair<String, String>> = emptyList() // title to text
+    var urls: List<String> = emptyList() // 与 items 平行的真人录音地址（可空）
     var index = 0; var playing = false; var speed = 1f; var type = 2
     var subtitleOn = true; var loop = false; var timerMin = 0
     val current get() = items.getOrNull(index)
@@ -399,7 +689,11 @@ fun ambientPlay(ctx: Context) {
     val cur = AmbientQueue.current ?: return
     AmbientQueue.playing = true
     ListenAudio.speed = AmbientQueue.speed
-    ListenAudio.speak(ctx, cur.second, AmbientQueue.type) { ambientNext(ctx, 1) }
+    val url = AmbientQueue.urls.getOrNull(AmbientQueue.index).orEmpty()
+    if (url.isNotEmpty())
+        ListenAudio.playUrl(ctx, url, "ambient:${AmbientQueue.index}", cur.second,
+            AmbientQueue.type) { ambientNext(ctx, 1) }
+    else ListenAudio.speak(ctx, cur.second, AmbientQueue.type) { ambientNext(ctx, 1) }
     armAmbientTimer()
 }
 // 页内暂停：停当前朗读，状态回停止；再点播放从当前条目开头播（不续播半句）
@@ -414,7 +708,7 @@ fun ambientNext(ctx: Context, dir: Int) {
     if (i >= n) { if (AmbientQueue.loop) i = 0 else { ambientPause(); return } }
     if (i < 0) i = 0
     AmbientQueue.index = i
-    if (AmbientQueue.playing) ambientPlay(ctx)
+    ambientPlay(ctx) // 上下条点了就播，不再停在「已暂停」
 }
 // 切后台/锁屏/离页：直接打断停止全部音频（泛听/单词/短句/篇章朗读全算），不续播
 fun interruptAllAudio() {
@@ -480,8 +774,7 @@ fun ListenControls(ui: Ui, data: AppData, holder: Holder,
         while (true) { delay(200); frac = ListenAudio.tick(); playingUi = ListenAudio.playing }
     }
     Column(Modifier.fillMaxWidth()) {
-        Waveform(ui, playingUi, data.listenWaveOn())
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(2.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().height(28.dp)
             .pointerInput(Unit) {
                 detectHorizontalDragGestures { change, _ ->
@@ -512,21 +805,17 @@ fun ListenControls(ui: Ui, data: AppData, holder: Holder,
             if (onNext != null) CircleBtn(ui, "⏭", 48, hapticsOn(data)) { onNext() }
             else Spacer(Modifier.width(48.dp))
         }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip(ui, "美音", data.listenAccent() == 2, hapticsOn(data)) {
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip(ui, "美音", data.listenAccent() == 2, hapticsOn(data),
+                modifier = Modifier.weight(1f)) {
                 data.prefs.put("cet-listen-accent", "us"); data.save(); holder.bump() }
-            Chip(ui, "英音", data.listenAccent() == 1, hapticsOn(data)) {
+            Chip(ui, "英音", data.listenAccent() == 1, hapticsOn(data),
+                modifier = Modifier.weight(1f)) {
                 data.prefs.put("cet-listen-accent", "uk"); data.save(); holder.bump() }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LISTEN_SPEEDS.forEach { s ->
-                Chip(ui, "${s}x", abs(data.listenSpeed() - s) < 0.01f, hapticsOn(data)) {
-                    data.prefs.put("cet-listen-speed", s.toString()); data.save()
-                    ListenAudio.speed = s; holder.bump() }
-            }
-        }
+        Spacer(Modifier.height(6.dp))
+        SpeedRow(ui, data, holder)
     }
 }
 
@@ -539,7 +828,7 @@ fun Holder.startListening(kind: String, mode: String, source: String,
             sp.filter { it.word in inPool }.ifEmpty { sp } }
         else -> pool
     }.shuffled().take(20)
-    if (entries.isEmpty()) { showToast("这个范围里还没有词，先背一组新词吧"); return }
+    if (entries.isEmpty()) { showToast("这个范围里还没有词"); return }
     listen = ListenSession(kind, mode,
         when (kind) { "sentence" -> "短句听力"; else -> "单词听音" }, entries)
     screen = "listenPractice"; bump()
@@ -566,9 +855,7 @@ fun ListeningHome(ui: Ui, data: AppData, holder: Holder) {
     Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, "听力训练")
-        Text("由易到难：单词听音 → 短句 → 篇章 → 泛听。答错和陌生词会自动进生词本复习队列。",
-            color = ui.muted, fontSize = 14.sp)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(6.dp))
         GlassCard(ui) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -588,17 +875,19 @@ fun ListeningHome(ui: Ui, data: AppData, holder: Holder) {
             if (goalEdit) {
                 Spacer(Modifier.height(12.dp))
                 Text("每日时长（分钟）", fontSize = 13.sp, color = ui.muted)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(10, 15, 20, 30).forEach { m ->
-                        Chip(ui, "$m 分钟", data.listenGoalMin() == m, hapticsOn(data)) {
+                        Chip(ui, "$m 分钟", data.listenGoalMin() == m, hapticsOn(data),
+                            modifier = Modifier.weight(1f)) {
                             data.prefs.put("cet-listen-goal-min", m.toString())
                             data.save(); holder.bump() } }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text("每日题量", fontSize = 13.sp, color = ui.muted)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(10, 20, 30, 50).forEach { n ->
-                        Chip(ui, "$n 题", data.listenGoalCount() == n, hapticsOn(data)) {
+                        Chip(ui, "$n 题", data.listenGoalCount() == n, hapticsOn(data),
+                            modifier = Modifier.weight(1f)) {
                             data.prefs.put("cet-listen-goal-count", n.toString())
                             data.save(); holder.bump() } }
                 }
@@ -606,33 +895,30 @@ fun ListeningHome(ui: Ui, data: AppData, holder: Holder) {
         }
         Spacer(Modifier.height(8.dp))
         val cards = listOf(
-            Triple("word", "单词听音", "听音识词 · 拼写 · 盲听释义，和词书打通"),
-            Triple("sentence", "短句训练", "例句盲听 · 听写填空 · 跟读"),
-            Triple("passage", "篇章练习", "短对话/长对话/短文/讲座题型（练习素材）"),
-            Triple("ambient", "泛听磨耳朵", "例句与短文合集，前台播放"))
-        cards.forEach { (kind, title, desc) ->
+            "word" to "单词听音", "sentence" to "短句训练",
+            "passage" to "篇章练习", "ambient" to "泛听磨耳朵")
+        cards.forEach { (kind, title) ->
             LiquidSurface(ui, Modifier.fillMaxWidth().padding(bottom = 12.dp),
                 radius = 32.dp, capsule = false, hapticsOn = hapticsOn(data), onClick = {
-                    holder.listenKind = kind
+                    holder.listenKind = kind; holder.listenRun++
                     holder.screen = when (kind) {
                         "ambient" -> "listenAmbient"
-                        "passage" -> "listenSelect"
+                        "passage" -> "listenPassage"
+                        "sentence" -> "listenPractice"
                         else -> "listenSelect" }
                     holder.bump() }) {
-                Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                    Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = ui.buttonInk)
-                    Text(desc, fontSize = 13.sp, color = ui.buttonMuted,
-                        modifier = Modifier.padding(top = 4.dp))
-                }
+                Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ui.buttonInk,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp))
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) {
-            Chip(ui, "只刷听力错题（${data.listenWrongWords().size}）", false, hapticsOn(data)) {
+            Chip(ui, "只刷听力错题（${data.listenWrongWords().size}）", false, hapticsOn(data),
+                modifier = Modifier.fillMaxWidth()) {
                 holder.startListening("word", "identify", "wrong", false) } }
             Box(Modifier.weight(1f)) {
             Chip(ui, if (downloading) "缓存中…" else "缓存单词音频（${ListenAudio.cachedCount(ctx)}）",
-                false, hapticsOn(data)) {
+                false, hapticsOn(data), modifier = Modifier.fillMaxWidth()) {
                 if (!downloading) {
                     downloading = true
                     scope.launch {
@@ -642,14 +928,14 @@ fun ListeningHome(ui: Ui, data: AppData, holder: Holder) {
                             words.forEach { if (ListenAudio.downloadWord(ctx, it.word,
                                 data.listenAccent())) ok++ } }
                         downloading = false
-                        holder.showToast("已缓存 $ok 个单词音频，可离线听")
+                        holder.showToast("已缓存 $ok 个单词音频")
                     }
                 } } }
         }
         SectionTitle(ui, "最近听力记录", hapticsOn = hapticsOn(data))
         val hist = data.listenHistory().take(8)
         if (hist.isEmpty()) GlassCard(ui) {
-            Text("还没有听力记录，从单词听音开始吧。", color = ui.muted) }
+            Text("还没有记录。", color = ui.muted) }
         else GlassCard(ui) {
             hist.forEachIndexed { i, h ->
                 if (i > 0) { Spacer(Modifier.height(4.dp)); DividerLine(ui); Spacer(Modifier.height(4.dp)) }
@@ -677,50 +963,26 @@ fun ListeningSelect(ui: Ui, data: AppData, holder: Holder) {
     val kind = holder.listenKind
     var source by remember { mutableStateOf("book") }
     var includeUnf by remember { mutableStateOf(true) }
-    var mode by remember { mutableStateOf(
-        if (kind == "sentence") "blind" else "identify") }
+    var mode by remember { mutableStateOf("identify") }
     var category by remember { mutableStateOf("short") }
     Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, when (kind) {
             "sentence" -> "短句训练"; "passage" -> "篇章练习"; else -> "单词听音" }) {
             holder.screen = "main"; holder.tab = "listen"; holder.bump() }
-        if (kind == "passage") {
-            Text("素材说明：本应用没有真题听力录音，篇章由词库高频词例句组合、设备语音朗读，" +
-                "按四六级题型练流程，不冒充真题。", color = ui.muted, fontSize = 13.sp,
-                lineHeight = 19.sp)
-            Spacer(Modifier.height(14.dp))
-            WrapChips(listOf("短对话", "长对话", "短文理解", "讲座篇章")) { label ->
-                val id = when (label) { "短对话" -> "short"; "长对话" -> "long"
-                    "讲座篇章" -> "lecture"; else -> "passage" }
-                Chip(ui, label, category == id, hapticsOn(data)) { category = id } }
-            Spacer(Modifier.height(16.dp))
-            data.makePassages(category).forEach { p ->
-                LiquidSurface(ui, Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                    radius = 32.dp, capsule = false, hapticsOn = hapticsOn(data), onClick = {
-                        holder.passage = PassageSession(p)
-                        holder.screen = "listenPassage"; holder.bump() }) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                        Text(p.title, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                            color = ui.buttonInk)
-                        Text("${p.sentences.size} 句 · ${p.questions.size} 题 · ${p.sourceNote}",
-                            fontSize = 12.sp, color = ui.buttonMuted,
-                            modifier = Modifier.padding(top = 4.dp))
-                    }
-                }
-            }
-            GhostBtn(ui, "下载整套离线（缓存重点词音频）", Modifier.fillMaxWidth(),
-                hapticsOn = hapticsOn(data)) {
-                holder.showToast("篇章文本已在本地，重点词音频可在听力首页离线缓存") }
+        if (kind != "word") {
+            PrimaryBtn(ui, "开始", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
+                holder.listenRun++
+                holder.screen = if (kind == "passage") "listenPassage" else "listenPractice"
+                holder.bump() }
         } else {
             Text("练习模式", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
             Spacer(Modifier.height(8.dp))
-            val modes = if (kind == "sentence") listOf(
-                "blind" to "盲听", "cloze" to "听写填空", "shadow" to "跟读对比")
-            else listOf("identify" to "听音识词", "spell" to "听音拼写", "meaning" to "盲听释义")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val modes = listOf("identify" to "听音识词", "spell" to "听音拼写", "meaning" to "盲听释义")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 modes.forEach { (id, label) ->
-                    Chip(ui, label, mode == id, hapticsOn(data)) { mode = id } }
+                    Chip(ui, label, mode == id, hapticsOn(data),
+                        modifier = Modifier.weight(1f)) { mode = id } }
             }
             Spacer(Modifier.height(16.dp))
             Text("单词范围", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
@@ -732,20 +994,10 @@ fun ListeningSelect(ui: Ui, data: AppData, holder: Holder) {
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("包含生词", fontSize = 16.sp, color = ui.ink)
-                    Text("把生词本的词混进本轮", fontSize = 13.sp, color = ui.muted) }
+                    Text("包含生词", fontSize = 16.sp, color = ui.ink) }
                 SwitchPill(ui, includeUnf, hapticsOn(data)) { includeUnf = !includeUnf }
             }
             Spacer(Modifier.height(14.dp))
-            Text("播放间隔", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1, 2, 3, 5).forEach { sec ->
-                    Chip(ui, "$sec 秒", data.listenIntervalSec() == sec, hapticsOn(data)) {
-                        data.prefs.put("cet-listen-interval", sec.toString())
-                        data.save(); holder.bump() } }
-            }
-            Spacer(Modifier.height(20.dp))
             PrimaryBtn(ui, "开始练习", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
                 holder.startListening(kind, mode, source, includeUnf) }
         }
@@ -756,6 +1008,7 @@ fun ListeningSelect(ui: Ui, data: AppData, holder: Holder) {
 // ---------- 练习页（单词听音 / 短句）----------
 @Composable
 fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
+    if (holder.listenKind == "sentence") { SentenceQuiz(ui, data, holder); return }
     val ctx = LocalContext.current
     val s = holder.listen ?: run {
         Column(Modifier.fillMaxSize().padding(24.dp)) {
@@ -794,8 +1047,7 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
             }
         }
     }
-    Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
-        .padding(horizontal = 20.dp)
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 4.dp)
         .pointerInput(s.idx) {
             detectHorizontalDragGestures { _, amount ->
                 if (amount < -40) holder.nextListen()
@@ -819,8 +1071,6 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
             Spacer(Modifier.height(18.dp))
             when {
                 s.kind == "word" && s.mode == "identify" -> {
-                    Text("听发音，选出正确的英文单词", color = ui.muted, fontSize = 14.sp)
-                    Spacer(Modifier.height(12.dp))
                     s.optionsFor(data, entry).forEach { opt ->
                         val picked = s.picked == opt
                         LiquidSurface(ui, Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -835,7 +1085,6 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
                     }
                 }
                 s.kind == "word" && s.mode == "spell" -> {
-                    Text("听发音，拼写这个单词（大小写不敏感）", color = ui.muted, fontSize = 14.sp)
                     if (s.hintOn) Text("首字母提示：${entry.word.first()}…",
                         color = ui.link, fontSize = 15.sp,
                         modifier = Modifier.padding(top = 8.dp))
@@ -843,7 +1092,7 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
                     Row(Modifier.buttonGlass(ui, 999.dp).focusGlow(ui)
                         .padding(horizontal = 18.dp, vertical = 14.dp)) {
                         Box(Modifier.weight(1f)) {
-                            if (s.input.isEmpty()) Text("在此输入拼写…", color = ui.buttonMuted)
+                            if (s.input.isEmpty()) Text("拼写…", color = ui.buttonMuted)
                             BasicTextField(s.input, { s.input = it; holder.bump() },
                                 singleLine = true,
                                 textStyle = TextStyle(color = ui.buttonInk, fontSize = 18.sp),
@@ -863,8 +1112,6 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
                         modifier = Modifier.padding(top = 10.dp))
                 }
                 s.kind == "word" && s.mode == "meaning" -> {
-                    Text("先听读音，自己回忆中文意思，再点开查看", color = ui.muted, fontSize = 14.sp)
-                    Spacer(Modifier.height(14.dp))
                     if (!s.revealed) PrimaryBtn(ui, "查看释义", Modifier.fillMaxWidth(),
                         hapticsOn = hapticsOn(data)) { s.revealed = true; holder.bump() }
                     else {
@@ -882,9 +1129,6 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
                     }
                 }
                 s.kind == "sentence" && s.mode == "blind" -> {
-                    Text("盲听整句，听完再看原文与翻译；可点句子分句重放",
-                        color = ui.muted, fontSize = 14.sp)
-                    Spacer(Modifier.height(14.dp))
                     if (!s.revealed) PrimaryBtn(ui, "显示原文与翻译", Modifier.fillMaxWidth(),
                         hapticsOn = hapticsOn(data)) { s.revealed = true; holder.bump() }
                     else {
@@ -900,15 +1144,13 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
                 s.kind == "sentence" && s.mode == "cloze" -> {
                     val cloze = entry.example.replace(
                         Regex("(?i)\\b${Regex.escape(entry.word)}\\w*"), "＿＿＿＿")
-                    Text("听句子，填出空缺的重点单词", color = ui.muted, fontSize = 14.sp)
-                    Spacer(Modifier.height(10.dp))
                     GlassCard(ui) { Text(cloze, fontFamily = PrintFont, fontSize = 17.sp,
                         lineHeight = 24.sp, color = ui.ink) }
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.buttonGlass(ui, 999.dp).focusGlow(ui)
                         .padding(horizontal = 18.dp, vertical = 14.dp)) {
                         Box(Modifier.weight(1f)) {
-                            if (s.input.isEmpty()) Text("填入听到的单词…", color = ui.buttonMuted)
+                            if (s.input.isEmpty()) Text("单词…", color = ui.buttonMuted)
                             BasicTextField(s.input, { s.input = it; holder.bump() },
                                 singleLine = true,
                                 textStyle = TextStyle(color = ui.buttonInk, fontSize = 18.sp),
@@ -927,9 +1169,7 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
             }
             if (s.judged != null) {
                 Spacer(Modifier.height(16.dp))
-                Text(if (s.judged == true) "答对了，已标记掌握" else
-                    if (data.listenAutoUnknown()) "答错了，已加入生词本并排进复习队列"
-                    else "答错了，已记入听力错题（自动入生词已关）",
+                Text(if (s.judged == true) "答对了" else "答错了",
                     color = if (s.judged == true) ui.green else ui.danger, fontSize = 15.sp)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -939,7 +1179,8 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
                         Modifier.weight(1f), hapticsOn = hapticsOn(data)) { holder.nextListen() } }
             }
         }
-        Spacer(Modifier.height(120.dp))
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(14.dp))
     }
 }
 fun ListenSession.resetItem() {
@@ -963,7 +1204,7 @@ fun SentenceReveal(ui: Ui, data: AppData, holder: Holder, entry: WordEntry) {
                 radius = 24.dp, capsule = false, hapticsOn = hapticsOn(data), onClick = {
                     ListenAudio.speed = data.listenSpeed()
                     ListenAudio.speak(ctx, part, data.listenAccent()) }) {
-                Text("🔊 $part", fontFamily = PrintFont, fontSize = 16.sp,
+                Text(part, fontFamily = PrintFont, fontSize = 16.sp,
                     lineHeight = 22.sp, color = ui.buttonInk,
                     modifier = Modifier.fillMaxWidth().padding(12.dp)) }
         }
@@ -992,13 +1233,10 @@ fun ShadowPractice(ui: Ui, data: AppData, holder: Holder, entry: WordEntry,
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) holder.showToast("跟读需要麦克风权限，可在系统设置里开启") }
-    Text("先听原句，再录音跟读，回放对比自己的读音",
-        color = ui.muted, fontSize = 14.sp)
-    Spacer(Modifier.height(12.dp))
     SentenceReveal(ui, data, holder, entry)
     Spacer(Modifier.height(14.dp))
     if (!data.listenRecordOn()) {
-        Text("跟读录音已在设置里关闭。", color = ui.muted)
+        Text("跟读录音已关闭。", color = ui.muted)
         Spacer(Modifier.height(10.dp))
         PrimaryBtn(ui, "我读完了", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
             onJudge(true) }
@@ -1055,110 +1293,10 @@ fun submitPassage(data: AppData, holder: Holder) {
     holder.bump()
 }
 
-// ---------- 篇章做题页（音频控件固定底部）----------
+// ---------- 篇章做题页 ----------
 @Composable
 fun ListeningPassageScreen(ui: Ui, data: AppData, holder: Holder) {
-    val ctx = LocalContext.current
-    val ps = holder.passage ?: run {
-        Column(Modifier.fillMaxSize().padding(24.dp)) {
-            PrimaryBtn(ui, "回听力首页", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
-                holder.screen = "main"; holder.tab = "listen"; holder.bump() } }
-        return }
-    val p = ps.passage
-    fun playAll() {
-        ListenAudio.speed = data.listenSpeed()
-        ListenAudio.speak(ctx, p.sentences.joinToString(" "), data.listenAccent())
-    }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            PageHead(ui, data, p.title) {
-                ListenAudio.stop(); holder.screen = "main"; holder.tab = "listen"; holder.bump() }
-            Text(p.sourceNote, color = ui.muted, fontSize = 12.sp, lineHeight = 17.sp)
-            Spacer(Modifier.height(12.dp))
-            if (ps.bookmarks.isNotEmpty())
-                Text("重点片段标记：${ps.bookmarks.joinToString("、") { "${(it * 100).toInt()}%" }}（点下方按钮重放整篇）",
-                    color = ui.link, fontSize = 13.sp)
-            Spacer(Modifier.height(8.dp))
-            if (!data.listenPreviewQuestions() && !ps.submitted) {
-                GlassCard(ui) { Text("考试模式：题干已隐藏，先听完整篇再答题（设置里可改）。",
-                    color = ui.muted, fontSize = 14.sp) }
-                Spacer(Modifier.height(12.dp))
-                PrimaryBtn(ui, "听完了，显示题干", Modifier.fillMaxWidth(),
-                    hapticsOn = hapticsOn(data)) {
-                    data.prefs.put("cet-listen-preview-q", "on"); data.save(); holder.bump() }
-            } else {
-                p.questions.forEachIndexed { qi, q ->
-                    Text("${qi + 1}. ${q.stem}", fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold, color = ui.ink)
-                    Spacer(Modifier.height(8.dp))
-                    q.options.forEach { opt ->
-                        val picked = ps.answers[qi] == opt
-                        LiquidSurface(ui, Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                            radius = 999.dp, selected = picked, hapticsOn = hapticsOn(data),
-                            onClick = { if (!ps.submitted && ps.answers[qi] != opt) {
-                                ps.answers[qi] = opt; holder.bump()
-                                // 篇章答对自动推进：全部题目答完且全对时短暂反馈后
-                                // 自动提交进复盘；有错题保留手动提交看讲解
-                                if (ps.answers.size == p.questions.size &&
-                                    p.questions.indices.all { ps.answers[it] == p.questions[it].answer }) {
-                                    val scope2 = kotlinx.coroutines.CoroutineScope(
-                                        kotlinx.coroutines.Dispatchers.Main)
-                                    scope2.launch {
-                                        delay(750)
-                                        if (!ps.submitted && holder.passage === ps) {
-                                            submitPassage(data, holder)
-                                            holder.screen = "listenReview"; holder.bump()
-                                        }
-                                    }
-                                }
-                            } }) {
-                            Text(opt + when { ps.submitted && opt == q.answer -> "  ✓"
-                                    ps.submitted && picked && opt != q.answer -> "  ✕"; else -> "" },
-                                fontSize = 15.sp, color = ui.buttonInk,
-                                modifier = Modifier.padding(vertical = 12.dp)) }
-                    }
-                    if (ps.submitted) Text("解析：${q.explain}", fontSize = 13.sp,
-                        color = ui.muted, lineHeight = 19.sp,
-                        modifier = Modifier.padding(bottom = 12.dp))
-                    Spacer(Modifier.height(8.dp))
-                }
-                if (!ps.submitted) PrimaryBtn(ui, "提交答案", Modifier.fillMaxWidth(),
-                    enabled = ps.answers.size == p.questions.size,
-                    hapticsOn = hapticsOn(data)) { submitPassage(data, holder) }
-                else {
-                    PrimaryBtn(ui, "看复盘", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
-                        holder.screen = "listenReview"; holder.bump() }
-                }
-            }
-            if (ps.revealedText) {
-                SectionTitle(ui, "原文与翻译", hapticsOn = hapticsOn(data))
-                GlassCard(ui) {
-                    p.sentences.forEachIndexed { i, s ->
-                        LiquidSurface(ui, Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                            radius = 24.dp, capsule = false, hapticsOn = hapticsOn(data),
-                            onClick = { ListenAudio.speed = data.listenSpeed()
-                                ListenAudio.speak(ctx, s, data.listenAccent()) }) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                Text("🔊 $s", fontFamily = PrintFont, fontSize = 15.sp,
-                                    lineHeight = 21.sp, color = ui.buttonInk)
-                                Text(p.translation.getOrElse(i) { "" }, fontSize = 13.sp,
-                                    color = ui.buttonMuted) } }
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-        // 音频控件固定底部，不随滚动消失
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 86.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(ui, "标记重点片段", false, hapticsOn(data)) {
-                    ps.bookmarks.add(ListenAudio.tick()); holder.showToast("已标记当前进度") }
-                Chip(ui, "反复重放整篇", false, hapticsOn(data)) { playAll() }
-            }
-            Spacer(Modifier.height(6.dp))
-            ListenControls(ui, data, holder, onPlay = { playAll() }, playKey = "tts:${p.sentences.joinToString(" ")}")
-        }
-    }
+    PassageQuiz(ui, data, holder)
 }
 
 // ---------- 复盘页（原文/译文/考点/关键词）----------
@@ -1184,7 +1322,7 @@ fun ListeningReview(ui: Ui, data: AppData, holder: Holder) {
             (ps?.passage?.questions?.filterIndexed { i, q -> ps.answers[i] != q.answer }
                 ?.map { it.keyWord } ?: emptyList())
         if (wrongWords.isNotEmpty()) {
-            SectionTitle(ui, "本轮错词（已进生词本）", hapticsOn = hapticsOn(data))
+            SectionTitle(ui, "本轮错词", hapticsOn = hapticsOn(data))
             WrapChips(wrongWords.distinct()) { w ->
                 Chip(ui, w, false, hapticsOn(data)) {
                     holder.detailStack.add(resolveEntry(data, w) to "full|${data.effProgKey()}")
@@ -1218,105 +1356,92 @@ fun ListeningReview(ui: Ui, data: AppData, holder: Holder) {
     }
 }
 
-// ---------- 泛听播放页 ----------
+// ---------- 泛听播放页（真人句连播，一屏全控件）----------
 @Composable
 fun ListeningAmbient(ui: Ui, data: AppData, holder: Holder) {
     val ctx = LocalContext.current
-    var source by remember { mutableStateOf("sentence") }
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(600); tick++ } }
-    fun buildQueue() {
-        AmbientQueue.items = when (source) {
-            "article" -> {
-                val arts = data.articles.keys().asSequence().toList().sortedDescending()
-                val items = ArrayList<Pair<String, String>>()
-                arts.take(3).forEach { d ->
-                    val a = data.articles.optJSONObject(d)
-                    val paras = a?.optJSONArray("paragraphs")
-                    if (paras != null) for (i in 0 until paras.length())
-                        items.add("今日短文 $d" to paras.optString(i)) }
-                if (items.isEmpty()) data.sentencePool().take(20)
-                    .map { it.word to it.example } else items }
-            "word" -> data.listenPool("book", true).take(50)
-                .map { it.word to "${it.word}. ${it.example}" }
-            else -> data.sentencePool().take(30).map { it.word to it.example }
-        }
-        AmbientQueue.index = 0
-        AmbientQueue.speed = data.listenSpeed(); AmbientQueue.type = data.listenAccent()
+    val items = remember(holder.listenRun) { TatoebaBank.load(ctx).shuffled() }
+    var index by remember(holder.listenRun) { mutableIntStateOf(0) }
+    var playing by remember(holder.listenRun) { mutableStateOf(false) }
+    var subtitleOn by remember { mutableStateOf(true) }
+    var loop by remember { mutableStateOf(false) }
+    var timerMin by remember { mutableIntStateOf(0) }
+    fun syncQueue() {
+        AmbientQueue.items = items.map { it.en to it.en }
+        AmbientQueue.urls = items.map { it.audioUrl }
+        AmbientQueue.index = index; AmbientQueue.playing = playing
+        AmbientQueue.subtitleOn = subtitleOn; AmbientQueue.loop = loop
+        AmbientQueue.timerMin = timerMin
     }
-    Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
-        .padding(horizontal = 20.dp)) {
+    fun playAt(i: Int) {
+        if (items.isEmpty()) return
+        val target = when { i >= items.size -> if (loop) 0 else { playing = false; syncQueue(); return }
+            i < 0 -> 0; else -> i }
+        index = target; playing = true
+        AmbientQueue.items = items.map { it.en to it.en }
+        AmbientQueue.urls = items.map { it.audioUrl }
+        AmbientQueue.index = target; AmbientQueue.playing = true
+        ListenAudio.speed = data.listenSpeed()
+        playTatoeba(ctx, items[target]) { playAt(target + 1) }
+    }
+    fun pause() {
+        playing = false; AmbientQueue.playing = false; ListenAudio.stop() }
+    LaunchedEffect(holder.listenRun) { if (items.isNotEmpty()) playAt(0) }
+    LaunchedEffect(timerMin, playing) {
+        if (timerMin > 0 && playing) { delay(timerMin * 60_000L); pause() } }
+    val cur = items.getOrNull(index)
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 4.dp)) {
         PageHead(ui, data, "泛听磨耳朵") {
-            holder.screen = "main"; holder.tab = "listen"; holder.bump() }
-        Text("例句与短文合集，仅在本页播放：离开应用或本页会直接停止。" +
-            "素材为词库例句/今日短文，非真题录音。", color = ui.muted, fontSize = 13.sp,
-            lineHeight = 19.sp)
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("sentence" to "例句合集", "article" to "短文合集", "word" to "单词例句")
-                .forEach { (id, label) ->
-                    Chip(ui, label, source == id, hapticsOn(data)) { source = id } }
-        }
-        Spacer(Modifier.height(22.dp))
-        val cur = AmbientQueue.current
-        GlassCard(ui) {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(cur?.first ?: "还没开始播放", fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold, color = ui.ink, textAlign = TextAlign.Center)
-                if (AmbientQueue.subtitleOn && cur != null)
-                    Text(cur.second, fontFamily = PrintFont, fontSize = 16.sp,
-                        lineHeight = 23.sp, color = ui.muted, textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 12.dp))
-                Text(if (AmbientQueue.items.isEmpty()) "" else
-                    "第 ${AmbientQueue.index + 1} / ${AmbientQueue.items.size} 条 · " +
-                    if (AmbientQueue.playing) "播放中" else "已暂停",
+            pause(); holder.screen = "main"; holder.tab = "listen"; holder.bump() }
+        Text("Tatoeba · CC BY", color = ui.muted, fontSize = 12.sp)
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (subtitleOn && cur != null) {
+                    Text(cur.en, fontFamily = PrintFont, fontSize = 19.sp, lineHeight = 26.sp,
+                        color = ui.ink, textAlign = TextAlign.Center, maxLines = 3)
+                    Text(cur.cn, fontSize = 14.sp, color = ui.muted,
+                        textAlign = TextAlign.Center, maxLines = 2,
+                        modifier = Modifier.padding(top = 10.dp))
+                } else Text("♪", fontSize = 40.sp, color = ui.muted)
+                Text(if (items.isEmpty()) "素材加载失败" else
+                    "第 ${index + 1} / ${items.size} 条 · " + if (playing) "播放中" else "已暂停",
                     fontSize = 13.sp, color = ui.muted, modifier = Modifier.padding(top = 12.dp))
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Waveform(ui, AmbientQueue.playing, data.listenWaveOn())
-        Spacer(Modifier.height(10.dp))
+        Waveform(ui, playing, data.listenWaveOn())
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
-            CircleBtn(ui, "⏮", 52, hapticsOn(data)) { ambientNext(ctx, -1); tick++ }
-            CircleBtn(ui, if (AmbientQueue.playing) "⏸" else "▶", 68, hapticsOn(data)) {
-                if (AmbientQueue.items.isEmpty()) buildQueue()
-                if (AmbientQueue.playing) ambientPause()
-                else ambientPlay(ctx)
-                tick++ }
-            CircleBtn(ui, "⏭", 52, hapticsOn(data)) { ambientNext(ctx, 1); tick++ }
+            CircleBtn(ui, "⏮", 56, hapticsOn(data)) { playAt(index - 1) }
+            CircleBtn(ui, if (playing) "⏸" else "▶", 76, hapticsOn(data)) {
+                if (playing) pause() else playAt(index) }
+            CircleBtn(ui, "⏭", 56, hapticsOn(data)) { playAt(index + 1) }
         }
-        Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip(ui, "字幕${if (AmbientQueue.subtitleOn) "开" else "关"}",
-                AmbientQueue.subtitleOn, hapticsOn(data)) {
-                AmbientQueue.subtitleOn = !AmbientQueue.subtitleOn; tick++ }
-            Chip(ui, "循环${if (AmbientQueue.loop) "开" else "关"}",
-                AmbientQueue.loop, hapticsOn(data)) {
-                AmbientQueue.loop = !AmbientQueue.loop; tick++ }
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip(ui, "字幕${if (subtitleOn) "开" else "关"}", subtitleOn, hapticsOn(data),
+                modifier = Modifier.weight(1f)) { subtitleOn = !subtitleOn; syncQueue() }
+            Chip(ui, "循环${if (loop) "开" else "关"}", loop, hapticsOn(data),
+                modifier = Modifier.weight(1f)) { loop = !loop; syncQueue() }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LISTEN_SPEEDS.forEach { sp ->
-                Chip(ui, "${sp}x", abs(data.listenSpeed() - sp) < 0.01f, hapticsOn(data)) {
-                    data.prefs.put("cet-listen-speed", sp.toString()); data.save()
-                    AmbientQueue.speed = sp; holder.bump() } }
-        }
+        SpeedRow(ui, data, holder) { if (playing) playAt(index) }
         Spacer(Modifier.height(14.dp))
         Text("定时关闭", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(0 to "不定时", 10 to "10 分", 20 to "20 分", 30 to "30 分", 60 to "60 分")
                 .forEach { (m, label) ->
-                    Chip(ui, label, AmbientQueue.timerMin == m, hapticsOn(data)) {
-                        AmbientQueue.timerMin = m; tick++
-                        if (AmbientQueue.playing) armAmbientTimer()
+                    Chip(ui, label, timerMin == m, hapticsOn(data),
+                        modifier = Modifier.weight(1f)) {
+                        timerMin = m; syncQueue()
                         holder.showToast(if (m == 0) "已取消定时" else "$m 分钟后自动停止") } }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.weight(1f))
         GhostBtn(ui, "停止播放", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data),
-            color = ui.danger) { ambientPause(); tick++ }
-        Spacer(Modifier.height(120.dp))
+            color = ui.danger) { pause() }
+        Spacer(Modifier.height(14.dp))
     }
 }
 
@@ -1326,37 +1451,25 @@ fun SettingsListeningSection(ui: Ui, data: AppData, holder: Holder) {
     SectionTitle(ui, "听力训练", hapticsOn = hapticsOn(data))
     GlassCard(ui) {
         val rows = listOf(
-            Triple("听力陌生词自动入生词本", "答错/没听懂的词进生词本并排进艾宾浩斯复习",
+            Triple("听力陌生词自动入生词本", "",
                 data.listenAutoUnknown() to "cet-listen-auto-unknown"),
-            Triple("允许提前看听力题干", "关则模拟考试：先听完整篇再显示题干",
-                data.listenPreviewQuestions() to "cet-listen-preview-q"),
-            Triple("自动播放下一条", "答完按播放间隔自动进下一题",
-                data.listenAutoNext() to "cet-listen-auto-next"),
-            Triple("跟读录音", "短句跟读录音与回放对比（需麦克风权限）",
-                data.listenRecordOn() to "cet-listen-record"),
-            Triple("音频波纹动画", "播放时淡蓝波纹动态线条",
+            Triple("音频波纹动画", "",
                 (data.prefs.optString("cet-listen-wave") != "off") to "cet-listen-wave"),
-            Triple("单词循环播放", "单词听音未答题时循环重播",
+            Triple("单词循环播放", "",
                 data.listenLoop() to "cet-listen-loop"))
         rows.forEachIndexed { i, (title, desc, state) ->
             if (i > 0) { Spacer(Modifier.height(14.dp)); DividerLine(ui); Spacer(Modifier.height(14.dp)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
-                    Text(desc, fontSize = 13.sp, color = ui.muted) }
+                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink) }
                 SwitchPill(ui, state.first, hapticsOn(data)) {
                     data.prefs.put(state.second, if (state.first) "off" else "on")
                     data.save(); holder.bump() } }
         }
         Spacer(Modifier.height(14.dp)); DividerLine(ui); Spacer(Modifier.height(14.dp))
-        Text("听力倍速（全局）", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
+        Text("听力倍速", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LISTEN_SPEEDS.forEach { sp ->
-                Chip(ui, "${sp}x", abs(data.listenSpeed() - sp) < 0.01f, hapticsOn(data)) {
-                    data.prefs.put("cet-listen-speed", sp.toString()); data.save()
-                    ListenAudio.speed = sp; AmbientQueue.speed = sp; holder.bump() } }
-        }
+        SpeedRow(ui, data, holder)
     }
 }
 
@@ -1369,11 +1482,11 @@ fun ListeningHomeCard(ui: Ui, data: AppData, holder: Holder) {
             holder.screen = "main"; holder.tab = "listen"; holder.bump() }) {
         Column(Modifier.fillMaxWidth().padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("🎧 听力训练", fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                Text("听力训练", fontSize = 19.sp, fontWeight = FontWeight.Bold,
                     color = ui.buttonInk, modifier = Modifier.weight(1f))
                 Text("进入 ›", color = ui.link, fontSize = 15.sp) }
-            Text("单词听音 · 短句 · 篇章 · 泛听 | 今日 ${st.minutes}/${data.listenGoalMin()} 分钟 · " +
-                "${st.total} 题" + if (st.accuracy >= 0) " · 正确率 ${st.accuracy}%" else "",
+            Text("今日 ${st.minutes}/${data.listenGoalMin()} 分钟 · ${st.total} 题" +
+                if (st.accuracy >= 0) " · 正确率 ${st.accuracy}%" else "",
                 fontSize = 13.sp, color = ui.buttonMuted, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(10.dp))
             ProgressBar(ui, if (data.listenGoalMin() > 0)

@@ -95,7 +95,7 @@ class V136Test {
                 PrimaryBtn(ui, "主按钮", Modifier.fillMaxWidth()) { primary++ }
                 GhostBtn(ui, "次按钮", Modifier.fillMaxWidth()) { ghost++ }
                 CircleBtn(ui, "☾", 48) { circle++ }
-                Chip(ui, "选项", true) { chip++ }
+                Chip(ui, "选项", true, true, Modifier) { chip++ }
                 SwitchPill(ui, true) { switch++ }
             }
         }
