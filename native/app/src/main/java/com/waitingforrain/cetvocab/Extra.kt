@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
@@ -225,7 +226,11 @@ fun ArticleWordPopup(ui: Ui, data: AppData, holder: Holder, word: String) {
             fontWeight = FontWeight.Bold, color = ui.ink)
         if (entry != null && entry.phonetic.isNotEmpty())
             Text(entry.phonetic, color = ui.muted, modifier = Modifier.padding(top = 4.dp))
-        Spacer(Modifier.height(12.dp)); AudioBtns(ui, data, word)
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AudioBtns(ui, data, word)
+            Spacer(Modifier.width(10.dp))
+            WordStarBtn(ui, data, holder, word.lowercase()) }
         Spacer(Modifier.height(14.dp))
         if (entry == null) Text("暂无释义。", color = ui.muted)
         else coreSenses(data, entry).forEach { g ->
@@ -301,94 +306,61 @@ fun flameVigor(streak: Int): Float = when {
     streak <= 7 -> 0.56f + (streak - 3) * 0.05f
     else -> (0.80f + (streak - 7) * 0.008f).coerceAtMost(1f)
 }
+// v1.47：火苗换用户视频火焰帧动画（assets/data/flame-sheet.webp，32 帧往复循环、
+// 透明底、水印已裁）；20 级分级与分段旺盛保留，用缩放/透明度/光晕叠加实现。
+private var flameSheetCache: androidx.compose.ui.graphics.ImageBitmap? = null
+fun loadFlameSheet(ctx: android.content.Context): androidx.compose.ui.graphics.ImageBitmap? {
+    flameSheetCache?.let { return it }
+    return try {
+        val bmp = ctx.assets.open("data/flame-sheet.webp").use {
+            android.graphics.BitmapFactory.decodeStream(it) }
+        bmp?.let { it.asImageBitmap() }
+            .also { flameSheetCache = it }
+    } catch (e: Exception) { null }
+}
+const val FLAME_FRAMES = 32
+const val FLAME_COLS = 8
+const val FLAME_FRAME_W = 192
+const val FLAME_FRAME_H = 280
+fun flameFrameAt(elapsedMs: Long, animOn: Boolean): Int =
+    if (!animOn) 14 else ((elapsedMs / 83) % FLAME_FRAMES).toInt() // 约 12fps 往复
+
 @Composable
 fun FlameGraphic(level: Int, sizeDp: Int = 120, streak: Int = level, dark: Boolean = false) {
-    // v1.42 预览火苗重设计：真实火焰感——外焰/内焰/焰心三层水滴形，
-    // 舌尖随高度放大摇曳（根部稳、尖部活），呼吸起伏，火星缓升渐隐；
-    // 保留 20 级分级与分段旺盛（flameVigor），打卡形变 320ms。
+    val ctx = LocalContext.current
+    val sheet = remember { loadFlameSheet(ctx) }
     val vigor by animateFloatAsState(flameVigor(streak),
         tween(320, easing = Cos.EaseFluid), label = "flameVigor")
     val levelT = if (level <= 0) 0f else (level - 1) / 19f
     val infinite = rememberInfiniteTransition(label = "flame")
-    val phaseRaw by infinite.animateFloat(0f, (2 * Math.PI).toFloat(),
-        infiniteRepeatable(tween(2800, easing = LinearEasing)), label = "phase")
-    val phase = if (AnimState.on) phaseRaw else 0.8f // 动画关：火苗静止定格
-    val breathRaw by infinite.animateFloat(0.97f, 1.03f,
-        infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "breath")
-    val breath = if (AnimState.on) breathRaw else 1f
+    val tRaw by infinite.animateFloat(0f, 1f,
+        infiniteRepeatable(tween(FLAME_FRAMES * 83, easing = LinearEasing)),
+        label = "flameT")
+    val frame = flameFrameAt((tRaw * FLAME_FRAMES * 83).toLong(), AnimState.on)
     Canvas(Modifier.size(sizeDp.dp).semantics {
         contentDescription = "连续打卡 $streak 天火苗" }) {
-        val cx = size.width / 2; val base = size.height * 0.90f
-        val scale = (0.40f + vigor * 0.82f + levelT * 0.22f) * breath
-        val h = size.height * 0.68f * scale
-        val w = size.width * (0.145f + vigor * 0.11f)
-        val dim = if (streak <= 0) 0.42f else 1f
-        val swayTip = kotlin.math.sin(phase) * size.width * 0.045f * (0.4f + vigor)
-        val swayMid = kotlin.math.sin(phase - 0.9f) * size.width * 0.022f * (0.4f + vigor)
-        // 氛围光晕：弥散暖光融入页面，深色降亮
-        val glowA = (0.12f + vigor * 0.30f) * dim * if (dark) 0.66f else 0.85f
+        val cx = size.width / 2; val base = size.height * 0.94f
+        val scale = 0.42f + vigor * 0.72f + levelT * 0.18f
+        val dim = if (streak <= 0) 0.45f else 1f
+        // 氛围光晕（深色降亮）
+        val glowA = (0.10f + vigor * 0.26f) * dim * if (dark) 0.62f else 0.80f
         drawCircle(Brush.radialGradient(listOf(
             Color(0xFFFF8A3D).copy(alpha = glowA),
             Color(0xFFFF6A2A).copy(alpha = glowA * 0.35f), Color.Transparent)),
-            radius = size.width * (0.36f + vigor * 0.22f),
-            center = Offset(cx + swayMid * 0.4f, base - h * 0.40f))
-        // 真实焰形：根部宽圆、腰部收、舌尖细长弯曲；摇曳随高度递增
-        fun flame(hh: Float, ww: Float, brush: Brush, tip: Float, mid: Float) {
-            val path = Path().apply {
-                moveTo(cx - ww, base)
-                cubicTo(cx - ww * 1.05f, base - hh * 0.26f,
-                    cx - ww * 0.88f + mid, base - hh * 0.58f,
-                    cx + tip, base - hh)
-                cubicTo(cx + ww * 0.30f + mid, base - hh * 0.70f,
-                    cx + ww * 1.05f, base - hh * 0.28f,
-                    cx + ww, base)
-                cubicTo(cx + ww * 0.55f, base + hh * 0.045f,
-                    cx - ww * 0.55f, base + hh * 0.045f, cx - ww, base)
-                close() }
-            drawPath(path, brush)
-        }
-        // 外焰柔边虚化层
-        flame(h * 1.07f, w * 1.16f, Brush.verticalGradient(listOf(
-            Color(0xFFFF5A1F).copy(alpha = 0.20f * dim),
-            Color(0xFFFF7A2A).copy(alpha = 0.12f * dim))), swayTip * 1.1f, swayMid)
-        // 侧焰小舌：真实火焰的伴生火舌，偏一侧窜动
-        flame(h * 0.58f, w * 0.42f, Brush.verticalGradient(listOf(
-            Color(0xFFFFC46B).copy(alpha = 0.45f * dim),
-            Color(0xFFFF7A1F).copy(alpha = 0.40f * dim))),
-            swayTip * 1.5f + w * 0.85f, swayMid + w * 0.55f)
-        // 外焰：深橙→橙
-        flame(h, w, Brush.verticalGradient(listOf(
-            Color(0xFFFFB03A).copy(alpha = 0.78f * dim),
-            Color(0xFFFF7A1F).copy(alpha = 0.82f * dim),
-            Color(0xFFF04E12).copy(alpha = 0.80f * dim))), swayTip, swayMid)
-        // 内焰：金黄
-        flame(h * 0.72f, w * 0.68f, Brush.verticalGradient(listOf(
-            Color(0xFFFFE29A).copy(alpha = 0.82f * dim),
-            Color(0xFFFFBE3D).copy(alpha = 0.86f * dim),
-            Color(0xFFFF8A1F).copy(alpha = 0.80f * dim))), swayTip * 0.72f, swayMid * 0.7f)
-        // 焰心：近白暖芯（高等级更白）
-        flame(h * 0.44f, w * 0.40f, Brush.verticalGradient(listOf(
-            (if (level >= 15) Color.White else Color(0xFFFFF3D6)).copy(alpha = 0.90f * dim),
-            Color(0xFFFFD98A).copy(alpha = 0.82f * dim))), swayTip * 0.42f, swayMid * 0.4f)
-        // 根部蓝焰微光（真实火焰根部特征，极淡克制）
-        if (streak > 0) drawOval(
-            Brush.radialGradient(listOf(
-                Color(0xFF6AA8FF).copy(alpha = 0.20f * vigor), Color.Transparent)),
-            topLeft = Offset(cx - w * 0.55f, base - h * 0.10f),
-            size = androidx.compose.ui.geometry.Size(w * 1.1f, h * 0.16f))
-        // 火星上升：各自周期缓升、横飘、渐隐
-        if (streak > 0) {
-            val sparks = minOf(3 + level / 2, 11)
-            for (i in 0 until sparks) {
-                val t = ((phase / (2 * Math.PI).toFloat()) + i * 0.618f) % 1f
-                val sx = cx + kotlin.math.sin(i * 2.39996f + phase * 0.7f) *
-                    size.width * (0.08f + (i % 4) * 0.035f) + swayTip * t
-                val sy = base - h * (0.55f + t * 0.75f)
-                drawCircle(Color(0xFFFFC46B).copy(alpha = (1f - t) * 0.55f * vigor),
-                    radius = (2.6f - t * 1.6f).coerceAtLeast(0.8f) * (size.width / 240f + 0.6f),
-                    center = Offset(sx, sy))
-            }
+            radius = size.width * (0.34f + vigor * 0.20f),
+            center = Offset(cx, base - size.height * 0.34f * scale))
+        if (sheet != null) {
+            val dstH = size.height * 0.92f * scale
+            val dstW = dstH * FLAME_FRAME_W / FLAME_FRAME_H
+            drawImage(sheet,
+                srcOffset = androidx.compose.ui.unit.IntOffset(
+                    (frame % FLAME_COLS) * FLAME_FRAME_W,
+                    (frame / FLAME_COLS) * FLAME_FRAME_H),
+                srcSize = androidx.compose.ui.unit.IntSize(FLAME_FRAME_W, FLAME_FRAME_H),
+                dstOffset = androidx.compose.ui.unit.IntOffset(
+                    (cx - dstW / 2).toInt(), (base - dstH).toInt()),
+                dstSize = androidx.compose.ui.unit.IntSize(dstW.toInt(), dstH.toInt()),
+                alpha = dim)
         }
     }
 }
@@ -449,6 +421,7 @@ fun Splash(onDone: () -> Unit) {
 // ---------- 搜索 ----------
 @Composable
 fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val focusManager = LocalFocusManager.current
     var query by remember { mutableStateOf(holder.searchPreset) }
     var results by remember { mutableStateOf<List<Array<String>>>(emptyList()) }
@@ -492,17 +465,20 @@ fun SearchScreen(ui: Ui, data: AppData, holder: Holder) {
                             focusManager.clearFocus()
                             holder.detailStack.add(resolveEntry(data, row[0]) to
                                 "full|${data.effProgKey()}"); holder.bump() }) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(row[0], fontFamily = PrintFont, fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold, color = ui.buttonInk)
-                                ExamBadges(ui, data, row[0])
-                                if (row.size > 3 && row[3].isNotEmpty()) Badge(ui, row[3], ui.muted)
+                        Row(Modifier.fillMaxWidth().padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(row[0], fontFamily = PrintFont, fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold, color = ui.buttonInk)
+                                    ExamBadges(ui, data, row[0])
+                                    if (row.size > 3 && row[3].isNotEmpty()) Badge(ui, row[3], ui.muted)
+                                }
+                                if (row[1].isNotEmpty()) Text(row[1], fontSize = 13.sp, color = ui.buttonMuted)
+                                Text(shortMeaning(data, e), fontSize = 14.sp, color = ui.buttonMuted, maxLines = 2)
                             }
-                            if (row[1].isNotEmpty()) Text(row[1], fontSize = 13.sp, color = ui.buttonMuted)
-                            Text(shortMeaning(data, e), fontSize = 14.sp, color = ui.buttonMuted, maxLines = 2)
-                        }
+                            WordStarBtn(ui, data, holder, row[0]) }
                     }
                 }
                 Spacer(Modifier.height(110.dp))

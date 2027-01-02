@@ -53,7 +53,7 @@ import kotlin.math.sin
 // Tatoeba 真人例句录音（CC BY 2.0 FR，署名作者，联网流式+本机缓存），
 // 旧版三板块全靠设备 TTS，真机无英文语音包时全程没声——这是根因。
 // 音频流失败/超时自动回退设备 TTS，不许点了没反应。非四六级真题，界面明示。
-// 答错按设置自动进生词本并重置艾宾浩斯阶段、次日到期复习。
+// 答错内部标记生疏并重置艾宾浩斯阶段、次日到期复习（生词本界面已移除，调度保留）。
 
 // ---------- 设置读取 ----------
 fun AppData.listenAutoUnknown() = prefs.optString("cet-listen-auto-unknown") != "off"
@@ -102,8 +102,8 @@ fun AppData.listenWrongWords(): List<String> {
     return (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() }
 }
 
-// 听力答错/陌生：进生词本 + 艾宾浩斯重置（阶段0、次日到期）；受设置开关控制。
-// 返回是否真的写入（开关关时只记听力错题名单，不动背词进度）。
+// 听力答错/陌生：内部生疏标记 + 艾宾浩斯重置（阶段0、次日到期），无生词本界面。
+// 返回是否真的写入。
 fun AppData.markListenWrong(entry: WordEntry): Boolean {
     val root = listenRoot(); val wrong = root.getJSONArray("wrong")
     val cur = (0 until wrong.length()).map { wrong.optString(it) }
@@ -350,8 +350,64 @@ object ListenAudio {
                 if (!prepared && g == gen) fallback() }, 7000)
         } catch (e: Exception) { fallback() }
     }
+    // 整句朗读（v1.47）：网络整句音频优先（百度 gettts→有道短句→设备 TTS），
+    // 手机无英文 TTS 时旧版静默无声；分段逐段播，done 只在全部播完/彻底失败时回调一次。
     fun speak(ctx: Context, text: String, type: Int, done: () -> Unit = {}) {
         stopInternal(); val g = ++gen; label = text; currentKey = "tts:$text"; pauseRequested = false
+        lastText = text; lastType = type; onDone = done
+        playing = true; progress = 0f
+        estMs = max(800L, (text.length * 62L / speed).toLong())
+        startedAt = System.currentTimeMillis()
+        playSentenceChunks(ctx, sentenceChunks(text), 0, type, g, done)
+    }
+    private fun playSentenceChunks(ctx: Context, chunks: List<String>, idx: Int,
+                                   type: Int, g: Int, done: () -> Unit) {
+        if (g != gen) return
+        if (idx >= chunks.size) { playing = false; progress = 1f; done(); return }
+        val chunk = chunks[idx]
+        val cache = sentenceCacheFile(ctx, chunk, type)
+        val sources: List<String?> =
+            (if (cache.length() > 1024) listOf<String?>(null) else emptyList()) +
+                sentenceAudioUrls(chunk, type)
+        fun attempt(srcIdx: Int) {
+            if (g != gen) return
+            if (srcIdx >= sources.size) { // 网络全失败：剩余文本设备 TTS 兜底
+                if (pauseRequested) { playing = false; return }
+                speakTts(ctx, chunks.drop(idx).joinToString(" "), type, g, done); return }
+            try { player?.release() } catch (e: Exception) { }
+            val mp = MediaPlayer(); player = mp
+            var prepared = false; var settled = false
+            fun fail() {
+                if (settled || g != gen) return; settled = true
+                try { mp.release() } catch (e: Exception) { }
+                if (player === mp) player = null
+                attempt(srcIdx + 1)
+            }
+            try {
+                mp.setAudioAttributes(android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                val src = sources[srcIdx]
+                if (src == null) mp.setDataSource(cache.absolutePath)
+                else { mp.setDataSource(src); cacheSentenceAudio(ctx, src, chunk, type) }
+                mp.setOnPreparedListener { if (g == gen) {
+                    prepared = true
+                    try { it.playbackParams = it.playbackParams.setSpeed(speed) } catch (e: Exception) { }
+                    estMs = max(1, it.duration).toLong(); startedAt = System.currentTimeMillis()
+                    if (pauseRequested) playing = false else { playing = true; it.start() } } }
+                mp.setOnCompletionListener {
+                    if (g == gen && !settled) { settled = true
+                        playSentenceChunks(ctx, chunks, idx + 1, type, g, done) } }
+                mp.setOnErrorListener { _, _, _ -> fail(); true }
+                mp.prepareAsync()
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (!prepared && g == gen) fail() }, 6000)
+            } catch (e: Exception) { fail() }
+        }
+        attempt(0)
+    }
+    private fun speakTts(ctx: Context, text: String, type: Int, g: Int, done: () -> Unit) {
+        label = text; currentKey = "tts:$text"
         lastText = text; lastType = type; onDone = done
         ensureTts(ctx)
         estMs = max(800L, (text.length * 62L / speed).toLong())
@@ -561,9 +617,11 @@ fun SentenceQuiz(ui: Ui, data: AppData, holder: Holder) {
         Spacer(Modifier.height(10.dp))
         CnOptions(ui, data, options, item.cn, picked, judged) { judge(it) }
         Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.CenterStart) {
-            if (reveal) Column {
-                Text(item.en, fontFamily = PrintFont, fontSize = 15.sp, color = ui.ink, maxLines = 2)
-                Text(item.cn, fontSize = 13.sp, color = ui.muted, maxLines = 1) }
+            if (reveal) Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.en, fontFamily = PrintFont, fontSize = 15.sp, color = ui.ink, maxLines = 2)
+                    Text(item.cn, fontSize = 13.sp, color = ui.muted, maxLines = 1) }
+                ExampleStarBtn(ui, data, holder, "", item.en, item.cn) }
             else Text("", fontSize = 13.sp, color = ui.muted)
         }
         Spacer(Modifier.weight(1f))
@@ -653,9 +711,11 @@ fun PassageQuiz(ui: Ui, data: AppData, holder: Holder) {
         Spacer(Modifier.height(10.dp))
         CnOptions(ui, data, options, item.cn, picked, judged) { judge(it) }
         Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.CenterStart) {
-            if (judged != null) Column {
-                Text(item.en, fontFamily = PrintFont, fontSize = 15.sp, color = ui.ink, maxLines = 2)
-                Text("${item.author}", fontSize = 12.sp, color = ui.muted) }
+            if (judged != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.en, fontFamily = PrintFont, fontSize = 15.sp, color = ui.ink, maxLines = 2)
+                    Text("${item.author}", fontSize = 12.sp, color = ui.muted) }
+                ExampleStarBtn(ui, data, holder, "", item.en, item.cn) }
             else Text("", fontSize = 13.sp, color = ui.muted)
         }
         Spacer(Modifier.weight(1f))
@@ -987,16 +1047,10 @@ fun ListeningSelect(ui: Ui, data: AppData, holder: Holder) {
             Spacer(Modifier.height(16.dp))
             Text("单词范围", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.ink)
             Spacer(Modifier.height(8.dp))
-            WrapChips(listOf("当前词书", "待复习", "生词本", "四级", "六级", "高频词")) { label ->
-                val id = when (label) { "待复习" -> "due"; "生词本" -> "unfamiliar"
+            WrapChips(listOf("当前词书", "待复习", "四级", "六级", "高频词")) { label ->
+                val id = when (label) { "待复习" -> "due"
                     "四级" -> "cet4"; "六级" -> "cet6"; "高频词" -> "freq"; else -> "book" }
                 Chip(ui, label, source == id, hapticsOn(data)) { source = id } }
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("包含生词", fontSize = 16.sp, color = ui.ink) }
-                SwitchPill(ui, includeUnf, hapticsOn(data)) { includeUnf = !includeUnf }
-            }
             Spacer(Modifier.height(14.dp))
             PrimaryBtn(ui, "开始练习", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
                 holder.startListening(kind, mode, source, includeUnf) }
@@ -1116,10 +1170,13 @@ fun ListeningPractice(ui: Ui, data: AppData, holder: Holder) {
                         hapticsOn = hapticsOn(data)) { s.revealed = true; holder.bump() }
                     else {
                         GlassCard(ui) {
-                            Text(entry.word, fontFamily = PrintFont, fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold, color = ui.ink)
-                            Text(shortMeaning(data, entry), fontSize = 16.sp, color = ui.muted,
-                                modifier = Modifier.padding(top = 6.dp)) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(entry.word, fontFamily = PrintFont, fontSize = 26.sp,
+                                        fontWeight = FontWeight.Bold, color = ui.ink)
+                                    Text(shortMeaning(data, entry), fontSize = 16.sp, color = ui.muted,
+                                        modifier = Modifier.padding(top = 6.dp)) }
+                                WordStarBtn(ui, data, holder, entry.word) } }
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             GhostBtn(ui, "没想起来", Modifier.weight(1f),
@@ -1211,12 +1268,12 @@ fun SentenceReveal(ui: Ui, data: AppData, holder: Holder, entry: WordEntry) {
         if (entry.exampleCn.isNotEmpty()) Text(entry.exampleCn, fontSize = 14.sp,
             color = ui.muted, modifier = Modifier.padding(top = 6.dp))
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             Chip(ui, "重点词 ${entry.word} · 详情", false, hapticsOn(data)) {
                 holder.detailStack.add(entry to "full|${data.effProgKey()}"); holder.bump() }
-            Chip(ui, "加入生词本", data.peek(entry.word)?.optBoolean("unfamiliar") == true,
-                hapticsOn(data)) {
-                data.markListenWrong(entry); holder.showToast("已加入生词本") } }
+            WordStarBtn(ui, data, holder, entry.word)
+            ExampleStarBtn(ui, data, holder, entry.word, entry.example, entry.exampleCn) }
     }
 }
 
@@ -1296,6 +1353,7 @@ fun submitPassage(data: AppData, holder: Holder) {
 // ---------- 篇章做题页 ----------
 @Composable
 fun ListeningPassageScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     PassageQuiz(ui, data, holder)
 }
 
@@ -1335,10 +1393,14 @@ fun ListeningReview(ui: Ui, data: AppData, holder: Holder) {
                     val isWrong = ps.passage.questions.any { q ->
                         ps.answers[ps.passage.questions.indexOf(q)] != q.answer &&
                         sent.contains(q.keyWord, true) }
-                    Text(sent, fontFamily = PrintFont, fontSize = 15.sp, lineHeight = 21.sp,
-                        color = if (isWrong) Color(0xFFD97A2B) else ui.ink)
-                    Text(ps.passage.translation.getOrElse(i) { "" }, fontSize = 13.sp,
-                        color = ui.muted, modifier = Modifier.padding(bottom = 10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(sent, fontFamily = PrintFont, fontSize = 15.sp, lineHeight = 21.sp,
+                                color = if (isWrong) Color(0xFFD97A2B) else ui.ink)
+                            Text(ps.passage.translation.getOrElse(i) { "" }, fontSize = 13.sp,
+                                color = ui.muted, modifier = Modifier.padding(bottom = 10.dp)) }
+                        ExampleStarBtn(ui, data, holder, "", sent,
+                            ps.passage.translation.getOrElse(i) { "" }) }
                 }
                 WrapChips(ps.passage.keyWords.map { it.word }) { w ->
                     Chip(ui, w, false, hapticsOn(data)) {
@@ -1403,6 +1465,7 @@ fun ListeningAmbient(ui: Ui, data: AppData, holder: Holder) {
                     Text(cur.cn, fontSize = 14.sp, color = ui.muted,
                         textAlign = TextAlign.Center, maxLines = 2,
                         modifier = Modifier.padding(top = 10.dp))
+                    ExampleStarBtn(ui, data, holder, "", cur.en, cur.cn)
                 } else Text("♪", fontSize = 40.sp, color = ui.muted)
                 Text(if (items.isEmpty()) "素材加载失败" else
                     "第 ${index + 1} / ${items.size} 条 · " + if (playing) "播放中" else "已暂停",
@@ -1451,8 +1514,6 @@ fun SettingsListeningSection(ui: Ui, data: AppData, holder: Holder) {
     SectionTitle(ui, "听力训练", hapticsOn = hapticsOn(data))
     GlassCard(ui) {
         val rows = listOf(
-            Triple("听力陌生词自动入生词本", "",
-                data.listenAutoUnknown() to "cet-listen-auto-unknown"),
             Triple("音频波纹动画", "",
                 (data.prefs.optString("cet-listen-wave") != "off") to "cet-listen-wave"),
             Triple("单词循环播放", "",

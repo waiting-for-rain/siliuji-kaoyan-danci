@@ -111,17 +111,26 @@ data class Ui(val palette: Palette, val dark: Boolean) {
     // glass-1 白 .72, glass-2 主题色 tint .30) + inset 镜面顶边 + 折射底边 +
     // 斜向反光 + 内发光），白磨砂微微透明保留但降低不透明度让光场透过，
     // 不再是 flat 白面。深色保持白磨砂可读（用户 v1.36 定）但同样分层。
-    fun buttonBrush(selected: Boolean = false, kind: BtnKind = BtnKind.Secondary): Brush {
+    // frosted（v1.47 用户定）：悬浮在正文上的按钮改磨砂半透明，能透出后面文字、
+    // 按钮字仍清晰；原生无真 backdrop blur，以更低 alpha 分层近似。
+    fun buttonBrush(selected: Boolean = false, kind: BtnKind = BtnKind.Secondary,
+                    frosted: Boolean = false): Brush {
         // v1.42 预览高级化：去掉发脏的主题色大面积 tint（旧版深色发灰发棕的根源），
         // 改干净分层——深色深蓝灰半透玻璃、浅色白磨砂；主按钮只带一层淡蓝凝光，
         // 次按钮中性薄透。高级感来自克制：薄、透、边缘一道凝光，无大块渐变。
         val base = BtnSpec.baseAlpha(kind, dark, selected)
         val primary = kind == BtnKind.Primary
         return if (dark) {
+            val a = if (frosted) 0.46f else if (primary) 0.78f else 0.58f
             Brush.verticalGradient(listOf(
-                Color(0xFF2B3040).copy(alpha = if (primary) 0.78f else 0.58f),
-                Color(0xFF1B1E29).copy(alpha = if (primary) 0.82f else 0.62f),
-                Color(0xFF12141C).copy(alpha = if (primary) 0.86f else 0.66f)))
+                Color(0xFF2B3040).copy(alpha = a),
+                Color(0xFF1B1E29).copy(alpha = a + 0.04f),
+                Color(0xFF12141C).copy(alpha = a + 0.08f)))
+        } else if (frosted) {
+            Brush.verticalGradient(listOf(
+                Color(0xFFF2F6FA).copy(alpha = 0.52f),
+                Color(0xFFE3ECF4).copy(alpha = 0.44f),
+                Color(0xFFF4F6FB).copy(alpha = 0.40f)))
         } else {
             Brush.verticalGradient(listOf(
                 (if (primary) Color(0xFFF2F6FA) else Color.White).copy(alpha = minOf(base + 0.14f, 0.86f)),
@@ -140,7 +149,7 @@ data class Ui(val palette: Palette, val dark: Boolean) {
 // 柔和外阴影，边界与厚度一眼可读（对照旧版 v1.32/v1.33 截图标准）。
 fun Modifier.trueGlass(ui: Ui, radius: Dp = 999.dp, selected: Boolean = false,
                        press: Float = 0f, kind: BtnKind = BtnKind.Secondary,
-                       capsule: Boolean = true): Modifier {
+                       capsule: Boolean = true, frosted: Boolean = false): Modifier {
     // 胶囊：圆角=短边 50%（RoundedCornerShape percent 以短边计）；大内容卡 capsule=false 用大圆角
     val shape = if (capsule) RoundedCornerShape(percent = 50) else RoundedCornerShape(radius)
     val shadowA = BtnSpec.shadowAlpha(ui.dark) *
@@ -152,7 +161,7 @@ fun Modifier.trueGlass(ui: Ui, radius: Dp = 999.dp, selected: Boolean = false,
             ambientColor = Color.Black.copy(alpha = shadowA),
             spotColor = Color.Black.copy(alpha = shadowA))
         .clip(shape)
-        .background(ui.buttonBrush(selected, kind))
+        .background(ui.buttonBrush(selected, kind, frosted))
         .then(if (kind == BtnKind.Primary) Modifier.background(ui.primaryGlow()) else Modifier)
         .drawWithContent {
             val r = if (capsule) size.minDimension / 2f
@@ -211,6 +220,7 @@ fun LiquidSurface(
     capsule: Boolean = true,
     enabled: Boolean = true,
     hapticsOn: Boolean = true,
+    frosted: Boolean = false,
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -256,7 +266,7 @@ fun LiquidSurface(
                 alpha = if (!enabled) 0.45f else 1f - 0.06f * press // 按压轻微虚化近似
             }
             // 真玻璃面（镜面顶边/斜反光/折射底边/内发光）；语义色只作薄 tint
-            .trueGlass(ui, radius, selected, press, kind, capsule)
+            .trueGlass(ui, radius, selected, press, kind, capsule, frosted)
             .then(if (bgColor != null && bgColor != Color.Transparent)
                       Modifier.background(bgColor.copy(alpha = minOf(bgColor.alpha, 0.30f)))
                   else Modifier)

@@ -141,7 +141,79 @@ fun AppData.isFavorite(word: String, progKey: String = effProgKey()) =
 fun AppData.noteOf(word: String, progKey: String = effProgKey()) =
     peek(word, progKey)?.optString("note") ?: ""
 
-// ===== 生词 / 错题 / 收藏列表与导出 =====
+// ===== 例句收藏（v1.47 用户定：五角星收藏例句）=====
+// 存 state.favoriteExamples 数组 [{word,en,cn,at}]，随全量 JSON 导出/云同步走，
+// 合并只增并集（见 Sync.mergeBackupPayload）；旧存档无此键按空处理，不丢已有收藏。
+data class FavExample(val word: String, val en: String, val cn: String, val at: Long)
+fun AppData.favoriteExamples(): List<FavExample> {
+    val arr = state.optJSONArray("favoriteExamples") ?: return emptyList()
+    return (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val en = o.optString("en"); if (en.isEmpty()) null
+        else FavExample(o.optString("word"), en, o.optString("cn"), o.optLong("at"))
+    }.sortedByDescending { it.at }
+}
+fun AppData.isExampleFavorite(word: String, en: String) =
+    favoriteExamples().any { it.word == word && it.en == en }
+// 切换收藏，返回切换后是否已收藏
+fun AppData.toggleExampleFavorite(word: String, en: String, cn: String): Boolean {
+    val arr = state.optJSONArray("favoriteExamples")
+        ?: JSONArray().also { state.put("favoriteExamples", it) }
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        if (o.optString("word") == word && o.optString("en") == en) {
+            arr.remove(i); save(); return false
+        }
+    }
+    arr.put(JSONObject().put("word", word).put("en", en).put("cn", cn)
+        .put("at", System.currentTimeMillis()))
+    save(); return true
+}
+// 全 app 同一颗星（v1.47 用户定：任何界面都能收藏单词/例句）：
+// 状态直读存储、不缓存本地副本，点按后 holder.bump() 全局重组，
+// A 界面收藏/取消，B 界面星态必然一致。
+@Composable
+fun WordStarBtn(ui: Ui, data: AppData, holder: Holder, word: String,
+                testTag: String = "wordStar-$word") {
+    val fav = data.isFavorite(word)
+    StarBtn(ui, fav, hapticsOn(data), testTag = testTag) {
+        data.prog(word).put("favorite", !fav); data.save()
+        holder.showToast(if (!fav) "已收藏单词" else "已取消收藏")
+        holder.bump()
+    }
+}
+@Composable
+fun ExampleStarBtn(ui: Ui, data: AppData, holder: Holder, word: String,
+                   en: String, cn: String, testTag: String = "exampleStar-$word") {
+    if (en.isBlank()) return
+    val fav = data.isExampleFavorite(word, en)
+    StarBtn(ui, fav, hapticsOn(data), testTag = testTag) {
+        val now = data.toggleExampleFavorite(word, en, cn)
+        holder.showToast(if (now) "已收藏例句" else "已取消收藏例句")
+        holder.bump()
+    }
+}
+
+// 合并只增：把 src 的例句收藏并集进本地（按 word+en 去重），返回新增数
+fun AppData.mergeFavoriteExamples(srcState: JSONObject): Int {
+    val src = srcState.optJSONArray("favoriteExamples") ?: return 0
+    val arr = state.optJSONArray("favoriteExamples")
+        ?: JSONArray().also { state.put("favoriteExamples", it) }
+    val seen = (0 until arr.length()).mapNotNull { i ->
+        arr.optJSONObject(i)?.let { it.optString("word") + "|" + it.optString("en") }
+    }.toMutableSet()
+    var added = 0
+    for (i in 0 until src.length()) {
+        val o = src.optJSONObject(i) ?: continue
+        val key = o.optString("word") + "|" + o.optString("en")
+        if (o.optString("en").isNotEmpty() && key !in seen) {
+            arr.put(JSONObject(o.toString())); seen.add(key); added++
+        }
+    }
+    return added
+}
+
+// ===== 错题 / 收藏列表与导出（unfamiliar 分支仅旧数据兼容，无入口）=====
 fun AppData.wordbookEntries(tab: String): List<WordEntry> {
     val rows = progRows()
     val byWord = words().associateBy { it.word }
@@ -205,6 +277,7 @@ fun AppData.stats(): Stats {
 // ===== 页面：词书选择（词库 tab）=====
 @Composable
 fun BooksScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     var customInput by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         PageHead(ui, data, "词书选择")
@@ -291,6 +364,7 @@ fun BooksScreen(ui: Ui, data: AppData, holder: Holder) {
 // ===== 页面：复习列表 =====
 @Composable
 fun ReviewListScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val due = data.dueWords()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         PageHead(ui, data, "复习列表") { holder.screen = "main"; holder.tab = "today"; holder.bump() }
@@ -319,6 +393,7 @@ fun ReviewListScreen(ui: Ui, data: AppData, holder: Holder) {
                             }
                             if (p?.optBoolean("unfamiliar") == true) Badge(ui, "生疏", ui.danger)
                             Badge(ui, "第 ${p?.optInt("stage") ?: 0} 阶段 · ${p?.optString("next")}", ui.accent)
+                            WordStarBtn(ui, data, holder, w.word)
                         }
                     }
                 }
@@ -333,6 +408,7 @@ fun ReviewListScreen(ui: Ui, data: AppData, holder: Holder) {
 // ===== 页面：数据看板 =====
 @Composable
 fun StatsScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val s = data.stats()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         PageHead(ui, data, "数据看板") { holder.screen = "main"; holder.tab = "me"; holder.bump() }
@@ -394,12 +470,14 @@ fun StatsScreen(ui: Ui, data: AppData, holder: Holder) {
     }
 }
 
-// ===== 页面：生词本 / 错题本 / 收藏 / 自定义 =====
+// ===== 页面：错题本 / 收藏 / 自定义（生词本已移除）=====
 @Composable
 fun WordbookScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val ctx = LocalContext.current
-    val tabs = listOf("unfamiliar" to "生词本", "wrong" to "错题本",
+    val tabs = listOf("wrong" to "错题本",
         "favorite" to "收藏", "custom" to "自定义")
+    if (holder.wordbookTab !in tabs.map { it.first }) holder.wordbookTab = "favorite"
     val entries = data.wordbookEntries(holder.wordbookTab)
     val title = tabs.first { it.first == holder.wordbookTab }.second
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
@@ -411,7 +489,10 @@ fun WordbookScreen(ui: Ui, data: AppData, holder: Holder) {
                     holder.selectedWords.clear(); holder.bump() } }
         }
         Spacer(Modifier.height(12.dp))
-        Text("共 ${entries.size} 词", color = ui.muted, fontSize = 13.sp)
+        val favExamples = if (holder.wordbookTab == "favorite") data.favoriteExamples() else emptyList()
+        Text(if (holder.wordbookTab == "favorite")
+                "共 ${entries.size} 词 · ${favExamples.size} 句例句"
+            else "共 ${entries.size} 词", color = ui.muted, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
         var importOpen by remember { mutableStateOf(false) }
         var importText by remember { mutableStateOf("") }
@@ -508,15 +589,50 @@ fun WordbookScreen(ui: Ui, data: AppData, holder: Holder) {
                             }
                             if (holder.wordbookTab == "wrong")
                                 Badge(ui, "错 ${p?.optInt("wrong") ?: 0} 次", ui.danger)
-                            if (data.isFavorite(w.word)) Badge(ui, "已收藏", ui.accent)
+                            WordStarBtn(ui, data, holder, w.word)
                         }
                     }
                 }
                 if (entries.size > 200) Text("前 200 词",
                     fontSize = 12.sp, color = ui.muted, modifier = Modifier.padding(top = 8.dp))
             }
-        } else {
+        } else if (favExamples.isEmpty()) {
             GlassCard(ui) { Text("空。", color = ui.muted) }
+        }
+        // 例句收藏列表（v1.47）：收藏页签下展示，星钮取消收藏，点卡进单词详情
+        if (holder.wordbookTab == "favorite" && favExamples.isNotEmpty()) {
+            SectionTitle(ui, "例句收藏", hapticsOn = hapticsOn(data))
+            GlassCard(ui) {
+                favExamples.forEachIndexed { i, fe ->
+                    if (i > 0) { Spacer(Modifier.height(3.dp)); DividerLine(ui); Spacer(Modifier.height(3.dp)) }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            LiquidSurface(ui, radius = 24.dp, capsule = false,
+                                hapticsOn = hapticsOn(data), onClick = {
+                                    holder.detailStack.add(
+                                        resolveEntry(data, fe.word) to "full|${data.effProgKey()}")
+                                    holder.bump() }) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    Text(fe.en, fontFamily = PrintFont, fontSize = 15.sp,
+                                        color = ui.buttonInk)
+                                    if (fe.cn.isNotEmpty()) Text(fe.cn, fontSize = 13.sp,
+                                        color = ui.buttonMuted,
+                                        modifier = Modifier.padding(top = 3.dp))
+                                    Text(fe.word, fontFamily = PrintFont, fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold, color = ui.accent,
+                                        modifier = Modifier.padding(top = 3.dp))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        StarBtn(ui, true, hapticsOn(data),
+                            testTag = "favExampleStar-${fe.word}") {
+                            data.toggleExampleFavorite(fe.word, fe.en, fe.cn)
+                            holder.showToast("已取消收藏例句"); holder.bump() }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(110.dp))
     }

@@ -57,6 +57,7 @@ fun SessionHead(ui: Ui, data: AppData, holder: Holder) {
 
 @Composable
 fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val s = holder.session ?: return
     val item = s.current ?: return
     val ctx = LocalContext.current
@@ -141,8 +142,11 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                     }
                     Spacer(Modifier.height(16.dp))
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        AudioBtns(ui, data, item.w.word) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center) {
+                        AudioBtns(ui, data, item.w.word)
+                        Spacer(Modifier.width(10.dp))
+                        WordStarBtn(ui, data, holder, item.w.word) }
                     if (s.mode == "dictation") {
                         Spacer(Modifier.height(14.dp))
                         Row(Modifier.buttonGlass(ui, 999.dp).focusGlow(ui)
@@ -170,12 +174,16 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                     // 提示区
                     for (i in 0 until s.hintLevel) {
                         when (steps.getOrNull(i)) {
-                            "example" -> Column(Modifier.padding(vertical = 6.dp)) {
-                                Text(maskExample(item.w), fontFamily = PrintFont,
-                                    fontSize = 16.sp, color = ui.ink)
-                                if (item.w.exampleCn.isNotEmpty())
-                                    Text(item.w.exampleCn, fontSize = 14.sp, color = ui.muted,
-                                        modifier = Modifier.padding(top = 4.dp)) }
+                            "example" -> Row(Modifier.padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(maskExample(item.w), fontFamily = PrintFont,
+                                        fontSize = 16.sp, color = ui.ink)
+                                    if (item.w.exampleCn.isNotEmpty())
+                                        Text(item.w.exampleCn, fontSize = 14.sp, color = ui.muted,
+                                            modifier = Modifier.padding(top = 4.dp)) }
+                                ExampleStarBtn(ui, data, holder, item.w.word,
+                                    item.w.example, item.w.exampleCn) }
                             "assoc" -> Text(assocHint ?: "正在加载联想…",
                                 fontSize = 15.sp, color = ui.ink,
                                 modifier = Modifier.padding(vertical = 6.dp))
@@ -192,10 +200,6 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                         Chip(ui, "显示单词", false, hapticsOn(data)) {
                             revealed = true; s.hintUsed = true
                             s.map[item.w.word]?.hintUsed = true; holder.bump() }
-                    Chip(ui, "加入生词本", data.peek(item.w.word)?.optBoolean("unfamiliar") == true,
-                        hapticsOn(data)) {
-                        data.prog(item.w.word).put("unfamiliar", true); data.save()
-                        holder.showToast("已加入生词本") }
                 }
                 val m = s.map[item.w.word]!!
                 if (m.judgment == null && !s.hintUsed) {
@@ -207,7 +211,7 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) }
                     }
                 }
-                Spacer(Modifier.height(120.dp))
+                Spacer(Modifier.height(132.dp))
             } else {
                 DetailCard(ui, data, holder, item.w, "core",
                     badge = when {
@@ -215,7 +219,7 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
                         s.verdict == "unknown" && s.detailOrigin == "hint" -> "不认识 / 用过提示"
                         s.verdict == "unknown" -> "不认识"
                         else -> "认识" })
-                Spacer(Modifier.height(110.dp))
+                Spacer(Modifier.height(132.dp))
             }
         }
         // 底部判定区：不认识只此一处大钮 + 详情小钮
@@ -225,20 +229,24 @@ fun LearnScreen(ui: Ui, data: AppData, holder: Holder) {
             verticalAlignment = Alignment.CenterVertically) {
             if (s.phase == "self") {
                 LiquidSurface(ui, Modifier.weight(1f).height(56.dp), radius = 999.dp,
-                    bgColor = ui.danger.copy(alpha = if (ui.dark) 0.28f else 0.14f),
-                    hapticsOn = hapticsOn(data), onClick = { holder.answerLearn(false) }) {
+                    bgColor = ui.danger.copy(alpha = if (ui.dark) 0.20f else 0.10f),
+                    hapticsOn = hapticsOn(data), frosted = true,
+                    onClick = { holder.answerLearn(false) }) {
                     Text("✕ 不认识", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ui.danger) }
-                PrimaryBtn(ui, "✓ 认识", Modifier.weight(1f), hapticsOn = hapticsOn(data)) {
+                PrimaryBtn(ui, "✓ 认识", Modifier.weight(1f), hapticsOn = hapticsOn(data),
+                    frosted = true) {
                     holder.answerLearn(true) }
             } else {
                 val selected = s.verdict == "unknown"
                 LiquidSurface(ui, Modifier.height(54.dp), radius = 999.dp,
-                    bgColor = ui.danger.copy(alpha = if (selected) 0.30f else 0.13f), selected = selected,
-                    hapticsOn = hapticsOn(data), onClick = { holder.toggleUnknownInDetail() }) {
+                    bgColor = ui.danger.copy(alpha = if (selected) 0.22f else 0.10f), selected = selected,
+                    hapticsOn = hapticsOn(data), frosted = true,
+                    onClick = { holder.toggleUnknownInDetail() }) {
                     Text("✕ 不认识", fontSize = 15.sp, fontWeight = FontWeight.Bold,
                         color = ui.danger,
                         modifier = Modifier.padding(horizontal = 18.dp)) }
-                PrimaryBtn(ui, "下一个", Modifier.weight(1f), hapticsOn = hapticsOn(data)) {
+                PrimaryBtn(ui, "下一个", Modifier.weight(1f), hapticsOn = hapticsOn(data),
+                    frosted = true) {
                     holder.passCurrent() }
             }
         }
@@ -249,6 +257,7 @@ fun maskExample(w: WordEntry): String =
 
 @Composable
 fun SummaryScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val s = holder.session ?: return
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -275,10 +284,11 @@ fun SummaryScreen(ui: Ui, data: AppData, holder: Holder) {
                         }
                         if (red) Badge(ui, "曾不认识", ui.danger)
                         else if (m.judgment == "easy") Badge(ui, "太简单", ui.green)
+                        WordStarBtn(ui, data, holder, item.w.word)
                     }
                 }
             }
-            Spacer(Modifier.height(120.dp))
+            Spacer(Modifier.height(132.dp))
         }
         PrimaryBtn(ui, "下一组", Modifier.align(Alignment.BottomCenter)
             .fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp),
@@ -288,6 +298,7 @@ fun SummaryScreen(ui: Ui, data: AppData, holder: Holder) {
 
 @Composable
 fun LearnDoneScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val s = holder.session
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
@@ -356,7 +367,7 @@ fun QuizSetup(ui: Ui, data: AppData, holder: Holder) {
                 hapticsOn = hapticsOn(data), color = ui.danger) {
                 holder.startQuiz("unfamiliar", "mixed", 10) }
         }
-        Spacer(Modifier.height(110.dp))
+        Spacer(Modifier.height(132.dp))
     }
 }
 
@@ -385,7 +396,11 @@ fun QuizRun(ui: Ui, data: AppData, holder: Holder) {
             if (qq.type == "en2cn") {
                 if (qq.word.phonetic.isNotEmpty())
                     Text(qq.word.phonetic, color = ui.muted, modifier = Modifier.padding(top = 6.dp))
-                Spacer(Modifier.height(12.dp)); AudioBtns(ui, data, qq.word.word)
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AudioBtns(ui, data, qq.word.word)
+                    Spacer(Modifier.width(10.dp))
+                    WordStarBtn(ui, data, holder, qq.word.word) }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -413,10 +428,14 @@ fun QuizRun(ui: Ui, data: AppData, holder: Holder) {
                     Text("答错了，正确答案是「${qq.answer}」。", color = ui.danger,
                         fontWeight = FontWeight.Bold)
                     if (qq.word.example.isNotEmpty()) {
-                        Text(qq.word.example, fontFamily = PrintFont, color = ui.ink,
-                            modifier = Modifier.padding(top = 8.dp))
-                        if (qq.word.exampleCn.isNotEmpty())
-                            Text(qq.word.exampleCn, fontSize = 14.sp, color = ui.muted)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(qq.word.example, fontFamily = PrintFont, color = ui.ink,
+                                    modifier = Modifier.padding(top = 8.dp))
+                                if (qq.word.exampleCn.isNotEmpty())
+                                    Text(qq.word.exampleCn, fontSize = 14.sp, color = ui.muted) }
+                            ExampleStarBtn(ui, data, holder, qq.word.word,
+                                qq.word.example, qq.word.exampleCn) }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -454,11 +473,13 @@ fun QuizResult(ui: Ui, data: AppData, holder: Holder) {
                         hapticsOn = hapticsOn(data), onClick = {
                             holder.detailStack.add(qq.word to "full|${data.effProgKey()}")
                             holder.bump() }) {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                            Text(qq.word.word, fontFamily = PrintFont, fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold, color = ui.buttonInk)
-                            Text(shortMeaning(data, qq.word), fontSize = 13.sp, color = ui.buttonMuted)
-                        } }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(qq.word.word, fontFamily = PrintFont, fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold, color = ui.buttonInk)
+                                Text(shortMeaning(data, qq.word), fontSize = 13.sp, color = ui.buttonMuted) }
+                            WordStarBtn(ui, data, holder, qq.word.word) } }
                 }
             }
             Spacer(Modifier.height(16.dp))

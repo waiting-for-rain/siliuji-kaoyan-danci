@@ -49,6 +49,7 @@ fun mergeProgressRow(dst: JSONObject, src: JSONObject) {
     val srcNewer = srcLast > dstLast
     dst.put("seen", dst.optBoolean("seen") || src.optBoolean("seen"))
     dst.put("unfamiliar", dst.optBoolean("unfamiliar") || src.optBoolean("unfamiliar"))
+    if (dst.optBoolean("favorite") || src.optBoolean("favorite")) dst.put("favorite", true)
     dst.put("mastered", dst.optBoolean("mastered") || src.optBoolean("mastered"))
     dst.put("stage", maxOf(dst.optInt("stage"), src.optInt("stage")).coerceIn(0, 6))
     dst.put("wrong", maxOf(dst.optInt("wrong"), src.optInt("wrong")))
@@ -161,6 +162,7 @@ fun mergeOldInto(data: AppData, old: OldDataResult.Found): String {
         }
     }
     mergeDays(data.state, old.state)
+    data.mergeFavoriteExamples(old.state)
     mergeSettingsAndPrefs(data, old.state, old.prefs)
     for (d in old.articles.keyList()) {
         val art = old.articles.optJSONObject(d) ?: continue

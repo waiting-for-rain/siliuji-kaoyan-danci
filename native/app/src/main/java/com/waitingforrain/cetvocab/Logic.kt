@@ -43,7 +43,7 @@ class Holder(val data: AppData) {
     var searchPreset = ""; var translatePreset = ""
     var bankCat: Bank? = null; var bankBook: BookDef? = null
     var bankQuery = ""; var bankFilter = "全部"; var bankShown = 200
-    var wordbookTab = "unfamiliar"; var selectMode = false
+    var wordbookTab = "favorite"; var selectMode = false
     val selectedWords = LinkedHashSet<String>(); var wordbookConfirm: String? = null
     var listenKind = "word"; var listen: ListenSession? = null; var passage: PassageSession? = null
     var listenRun = 0 // 每次进短句/篇章/泛听递增，强制新一轮状态

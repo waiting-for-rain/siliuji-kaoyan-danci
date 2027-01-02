@@ -72,6 +72,6 @@ class V146ScreenshotTest {
         data.antCache.put("abandon", org.json.JSONArray())
         holder.detailStack.add(e to "full|cet4"); show(); shot("12-detail-large.png") }
     @Test fun wordbook() {
-        holder.screen = "wordbook"; holder.wordbookTab = "unfamiliar"; show(); shot("13-wordbook-large.png") }
+        holder.screen = "wordbook"; holder.wordbookTab = "favorite"; show(); shot("13-wordbook-large.png") }
     @Test fun stats() { holder.screen = "stats"; show(); shot("14-stats-large.png") }
 }

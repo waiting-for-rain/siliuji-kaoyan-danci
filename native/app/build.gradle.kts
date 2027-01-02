@@ -24,8 +24,8 @@ android {
         applicationId = "com.waitingforrain.cetvocab"
         minSdk = 23
         targetSdk = 35
-        versionCode = 49
-        versionName = "1.46"
+        versionCode = 50
+        versionName = "1.47"
         // CloudBase 环境 ID：本地 sync.local.properties 注入（不进仓库），缺省占位符
         val syncProps = Properties()
         val syncPropsFile = file("../sync.local.properties")

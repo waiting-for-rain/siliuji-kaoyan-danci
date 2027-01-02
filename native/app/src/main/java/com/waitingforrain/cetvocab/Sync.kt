@@ -85,6 +85,7 @@ fun AppData.mergeBackupPayload(payload: JSONObject): String? {
         }
     }
     mergeDays(state, srcState)
+    mergeFavoriteExamples(srcState) // 例句收藏只增并集
     // 听力：当日统计取较大、历史并集去重、错题并集
     val srcListen = srcState.optJSONObject("listening")
     if (srcListen != null) {

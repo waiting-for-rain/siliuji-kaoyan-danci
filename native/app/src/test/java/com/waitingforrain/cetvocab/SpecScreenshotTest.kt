@@ -76,6 +76,6 @@ class SpecScreenshotTest {
     @Test fun stats() { holder.screen = "stats"; show(false); shot("08-stats.png") }
     @Test fun settings() { holder.screen = "settings"; show(true); shot("09-settings-dark.png") }
     @Test fun wordbook() {
-        holder.screen = "wordbook"; holder.wordbookTab = "unfamiliar"; show(false); shot("10-wordbook.png") }
+        holder.screen = "wordbook"; holder.wordbookTab = "favorite"; show(false); shot("10-wordbook.png") }
     @Test fun reviewList() { holder.screen = "reviewList"; show(false); shot("11-review-list.png") }
 }

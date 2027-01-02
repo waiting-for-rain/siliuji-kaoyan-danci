@@ -1,6 +1,7 @@
 package com.waitingforrain.cetvocab
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.hasTextExactly
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONArray
@@ -170,10 +171,13 @@ class SelfCheckTest {
         clickText("词库")
         assertState("词库页", holder.tab == "bank")
         // 内层「背这个词库」只切换、不进列表（嵌套按钮子优先）
-        clickText("背这本词书", 0)
+        rule.onAllNodes(hasTextExactly("背这本词书"))[0].performScrollTo().performClick()
+        rule.waitForIdle()
         assertState("切换词库不进列表", holder.screen == "main" &&
             data.currentBank().id == "cet6-core")
-        clickText("背这本词书", 0)
+        rule.mainClock.advanceTimeBy(3000)
+        rule.onAllNodes(hasTextExactly("背这本词书"))[0].performScrollTo().performClick()
+        rule.waitForIdle()
         assertState("切回四级精选", data.currentBank().id == "cet4-core")
         // 点卡片进列表
         clickText("四级核心")

@@ -127,7 +127,7 @@ class ListeningTest {
 
     @Test fun settingsSwitchesAndStatsRecord() {
         holder.screen = "settings"; show()
-        rule.onNodeWithText("听力陌生词自动入生词本").assertExists()
+        rule.onNodeWithText("听力陌生词自动入生词本").assertDoesNotExist() // v1.47 生词本已移除
         // 开关关后答错只记听力错题、不动生词
         data.prefs.put("cet-listen-auto-unknown", "off")
         val e = data.words().first { data.peek(it.word)?.optBoolean("unfamiliar") != true }
@@ -148,7 +148,7 @@ class ListeningTest {
         rule.onNodeWithText("翻回正面").assertDoesNotExist()
         rule.onNodeWithText("✕ 不认识").assertExists()
         rule.onNodeWithText("✓ 认识").assertExists()
-        rule.onNodeWithText("加入生词本").assertExists()
+        rule.onNodeWithText("加入生词本").assertDoesNotExist() // v1.47 生词本已移除
     }
 
     @Test fun reviewPageNoAiEntry() {

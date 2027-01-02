@@ -537,6 +537,7 @@ fun Last7(ui: Ui, data: AppData) {
 
 @Composable
 fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val scope = rememberCoroutineScope()
     val counts = data.counts(); val rec = data.dayRec()
     val complete = data.studyComplete()
@@ -633,8 +634,8 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip(ui, "复习列表", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.screen = "reviewList"; holder.bump() }
-            Chip(ui, "生词本", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
-                holder.wordbookTab = "unfamiliar"; holder.screen = "wordbook"; holder.bump() }
+            Chip(ui, "收藏", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
+                holder.wordbookTab = "favorite"; holder.screen = "wordbook"; holder.bump() }
             Chip(ui, "错题本", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.wordbookTab = "wrong"; holder.screen = "wordbook"; holder.bump() }
             Chip(ui, "数据看板", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
@@ -656,6 +657,7 @@ fun TodayScreen(ui: Ui, data: AppData, holder: Holder) {
 
 @Composable
 fun BankScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     Column(Modifier.fillMaxSize().padding(bottom = 104.dp).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, "词库")
@@ -707,6 +709,7 @@ fun BankScreen(ui: Ui, data: AppData, holder: Holder) {
 
 @Composable
 fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val bank = holder.bankBook ?: holder.bankCat?.let { bookById(it.id) } ?: return
     val words = data.bookWords(bank)
     val rows = data.progRows(if (bank.kind == "custom") "custom"
@@ -760,7 +763,9 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
                 LiquidSurface(ui, Modifier.fillMaxWidth(), radius = 999.dp,
                     hapticsOn = hapticsOn(data), onClick = {
                         holder.detailStack.add(w to "full|${if (bank.kind == "custom") "custom" else bankById(bank.sourceBankId)!!.progKey}"); holder.bump() }) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                      Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(w.word, fontFamily = PrintFont, fontSize = 17.sp,
@@ -776,7 +781,8 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
                         if (w.phonetic.isNotEmpty())
                             Text(w.phonetic, fontSize = 12.sp, color = ui.buttonMuted)
                         Text(shortMeaning(data, w), fontSize = 13.sp, color = ui.buttonMuted, maxLines = 1)
-                    }
+                      }
+                      WordStarBtn(ui, data, holder, w.word) }
                 }
             }
         }
@@ -792,6 +798,7 @@ fun BankListScreen(ui: Ui, data: AppData, holder: Holder) {
 
 @Composable
 fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val counts = data.counts(); val rec = data.dayRec()
     val streak = data.streak(); val lv = flameLevel(streak)
     val weekTotal = (0..6).sumOf { off ->
@@ -842,8 +849,6 @@ fun MeScreen(ui: Ui, data: AppData, holder: Holder) {
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip(ui, "数据看板", false, hapticsOn(data), modifier = Modifier.weight(1f)) { holder.screen = "stats"; holder.bump() }
-            Chip(ui, "生词本", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
-                holder.wordbookTab = "unfamiliar"; holder.screen = "wordbook"; holder.bump() }
             Chip(ui, "错题本", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 holder.wordbookTab = "wrong"; holder.screen = "wordbook"; holder.bump() }
             Chip(ui, "收藏", false, hapticsOn(data), modifier = Modifier.weight(1f)) {

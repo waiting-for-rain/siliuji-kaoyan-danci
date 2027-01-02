@@ -174,6 +174,62 @@ fun similarWords(data: AppData, word: String): List<WordEntry> {
         .take(8).map { it.third }
 }
 
+// ---- 整句网络音频（v1.47）：手机无英文 TTS 时例句朗读静默无声，改走网络整句音频 ----
+// 主源百度翻译 gettts（国内域名、免密钥，英/美/中文与长句均实测返回 mp3）；
+// 备源有道 dictvoice（仅短英文句，>~50 字符实测 500）；最后回退设备 TTS。
+fun sentenceHasCjk(text: String) = text.any { it in '\u4e00'..'\u9fff' }
+fun sentenceAudioUrls(text: String, type: Int): List<String> {
+    val q = URLEncoder.encode(text, "UTF-8")
+    val lan = if (sentenceHasCjk(text)) "zh" else if (type == 1) "uk" else "en"
+    val urls = arrayListOf("https://fanyi.baidu.com/gettts?lan=$lan&text=$q&spd=3&source=web")
+    if (!sentenceHasCjk(text) && text.length <= 50)
+        urls.add("https://dict.youdao.com/dictvoice?audio=$q&type=$type")
+    return urls
+}
+// 长文按句切成 ≤maxLen 小段逐段联网朗读（翻译译文可达千字）
+fun sentenceChunks(text: String, maxLen: Int = 280): List<String> {
+    val clean = text.replace(Regex("\\*\\*"), "").trim()
+    if (clean.length <= maxLen) return listOf(clean)
+    val parts = clean.split(Regex("(?<=[.!?。！？;；])\\s*")).filter { it.isNotBlank() }
+    val out = ArrayList<String>(); var cur = ""
+    fun flush() { if (cur.isNotBlank()) { out.add(cur.trim()); cur = "" } }
+    for (part in parts) {
+        var rest = part.trim()
+        while (rest.length > maxLen) {
+            flush()
+            var cut = rest.lastIndexOf(' ', maxLen)
+            if (cut < maxLen / 2) cut = maxLen
+            out.add(rest.substring(0, cut).trim()); rest = rest.substring(cut).trim()
+        }
+        if (cur.length + rest.length + 1 > maxLen) { flush(); cur = rest }
+        else cur = if (cur.isEmpty()) rest else "$cur $rest"
+    }
+    flush()
+    return out.ifEmpty { listOf(clean) }
+}
+fun sentenceCacheFile(ctx: Context, text: String, type: Int): java.io.File {
+    val dir = java.io.File(ctx.filesDir, "sentence-cache").apply { mkdirs() }
+    val hash = java.security.MessageDigest.getInstance("SHA-256")
+        .digest("$type|$text".toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }.take(24)
+    return java.io.File(dir, "s-$hash.mp3")
+}
+fun cacheSentenceAudio(ctx: Context, url: String, text: String, type: Int) {
+    Thread {
+        try {
+            val bytes = java.net.URL(url).openConnection().apply {
+                connectTimeout = 12000; readTimeout = 12000
+                setRequestProperty("User-Agent", "Mozilla/5.0")
+            }.getInputStream().use { it.readBytes() }
+            if (bytes.size > 1024) {
+                val f = sentenceCacheFile(ctx, text, type)
+                val tmp = java.io.File(f.absolutePath + ".tmp")
+                tmp.writeBytes(bytes); tmp.renameTo(f)
+            }
+        } catch (e: Exception) { }
+    }.start()
+}
+
 // ---- 发音：单路 + 代次令牌，美→英，TTS 兜底 ----
 object Audio {
     var enabled = true
@@ -230,10 +286,68 @@ object Audio {
                 if (!finished && g == gen) finish(false) }, 12000)
         } catch (e: Exception) { speak(ctx, word, type); finish(true) }
     }
-    fun speakText(ctx: Context, text: String, type: Int = 2) { // 例句朗读（TTS）
+    var lastSentenceUrls: List<String> = emptyList() // 自检/诊断：最近一次整句朗读的网络音频地址
+    fun speakText(ctx: Context, text: String, type: Int = 2) { // 例句朗读：网络整句音频优先，TTS 兜底
         if (!enabled || text.isBlank()) return
-        gen++; try { player?.stop(); player?.release() } catch (e: Exception) { }
-        speak(ctx, text, type)
+        val g = ++gen
+        try { player?.stop(); player?.release() } catch (e: Exception) { }
+        player = null
+        try { tts?.stop() } catch (e: Exception) { }
+        val chunks = sentenceChunks(text)
+        lastSentenceUrls = sentenceAudioUrls(chunks.first(), type)
+        playSentenceChunk(ctx, chunks, 0, type, g)
+    }
+    private fun playSentenceChunk(ctx: Context, chunks: List<String>, idx: Int, type: Int, g: Int) {
+        if (g != gen) return
+        if (idx >= chunks.size) return
+        val chunk = chunks[idx]
+        val urls = sentenceAudioUrls(chunk, type)
+        lastSentenceUrls = urls
+        val cache = sentenceCacheFile(ctx, chunk, type)
+        fun fallbackTts() {
+            if (g != gen) return
+            // 网络全失败才回退设备 TTS，剩余文本一次读完
+            speak(ctx, chunks.drop(idx).joinToString(" "), type)
+        }
+        // 音源顺序：本地缓存 → 百度整句 → 有道短句；全失败回退 TTS
+        val sources: List<String?> =
+            (if (cache.length() > 1024) listOf<String?>(null) else emptyList()) + urls
+        fun attempt(srcIdx: Int) {
+            if (g != gen) return
+            if (srcIdx >= sources.size) { fallbackTts(); return }
+            try { player?.release() } catch (e: Exception) { }
+            val mp = MediaPlayer(); player = mp
+            var prepared = false; var settled = false
+            fun fail() {
+                if (settled || g != gen) return; settled = true
+                try { mp.release() } catch (e: Exception) { }
+                if (player === mp) player = null
+                attempt(srcIdx + 1)
+            }
+            try {
+                mp.setAudioAttributes(android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                val src = sources[srcIdx]
+                if (src == null) mp.setDataSource(cache.absolutePath)
+                else {
+                    mp.setDataSource(src)
+                    cacheSentenceAudio(ctx, src, chunk, type)
+                }
+                mp.setOnPreparedListener { if (g == gen) {
+                    prepared = true
+                    try { it.playbackParams = it.playbackParams.setSpeed(rate) } catch (e: Exception) { }
+                    it.start() } }
+                mp.setOnCompletionListener {
+                    if (g == gen && !settled) { settled = true
+                        playSentenceChunk(ctx, chunks, idx + 1, type, g) } }
+                mp.setOnErrorListener { _, _, _ -> fail(); true }
+                mp.prepareAsync()
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    if (!prepared && g == gen) fail() }, 6000)
+            } catch (e: Exception) { fail() }
+        }
+        attempt(0)
     }
     private fun speak(ctx: Context, word: String, type: Int) {
         init(ctx)

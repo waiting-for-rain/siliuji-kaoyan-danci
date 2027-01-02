@@ -1,6 +1,7 @@
 package com.waitingforrain.cetvocab
 
 import androidx.compose.ui.test.*
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
@@ -178,13 +179,17 @@ class SpecTest {
 
     @Test fun wordbookAndStatsScreensClick() {
         data.prog("abandon").put("seen", true).put("unfamiliar", true).put("wrong", 3)
-        holder.screen = "wordbook"; holder.wordbookTab = "unfamiliar"
+        holder.screen = "wordbook"; holder.wordbookTab = "wrong"
         rule.setContent { AppRoot(data, holder, false) {} }
-        rule.onAllNodesWithText("生词本")[0].assertIsDisplayed()
-        rule.onNodeWithText("批量移除").performClick()
+        rule.onNodeWithText("生词本").assertDoesNotExist() // v1.47 生词本已移除
+        rule.onAllNodesWithText("错题本")[0].assertIsDisplayed()
+        rule.onNodeWithText("批量移除").performScrollTo().performClick()
+        assertTrue(holder.selectMode)
         rule.onNodeWithText("abandon").performClick()
-        rule.onNodeWithText("移除所选（1）").performClick()
-        assertEquals(0, data.wordbookEntries("unfamiliar").size)
+        assertTrue(holder.selectedWords.isNotEmpty())
+        rule.mainClock.advanceTimeBy(1500)
+        rule.onNodeWithText("移除所选", substring = true).performClick()
+        assertEquals(0, data.wordbookEntries("wrong").size)
         holder.screen = "stats"; holder.bump()
         rule.onNodeWithText("数据看板").assertIsDisplayed()
         rule.onNodeWithText("艾宾浩斯阶段分布").performScrollTo().assertIsDisplayed()
@@ -208,7 +213,7 @@ class SpecTest {
         data.antCache.put("abandon", org.json.JSONArray())
         holder.detailStack.add(entry to "full|cet4")
         rule.setContent { AppRoot(data, holder, false) {} }
-        rule.onNodeWithText("收藏").performScrollTo().performClick()
+        rule.onNodeWithTag("wordStar").performScrollTo().performClick()
         assertTrue(data.isFavorite("abandon"))
         rule.onNodeWithText("易混辨析").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("词根词缀").performScrollTo().assertIsDisplayed()

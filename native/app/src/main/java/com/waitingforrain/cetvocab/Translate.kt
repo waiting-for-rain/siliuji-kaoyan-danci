@@ -134,6 +134,8 @@ fun TranslateSection(ui: Ui, data: AppData, holder: Holder, query: String,
                 Chip(ui, "朗读译文", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                     ListenAudio.speed = data.listenSpeed()
                     ListenAudio.speak(ctx, result, data.listenAccent()) }
+                ExampleStarBtn(ui, data, holder, "", result,
+                    if (sentenceHasCjk(result)) "" else query.trim())
                 Chip(ui, "切换方向重译", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                     dirOverride = if (dir == "zh-en") "en-zh" else "zh-en"
                     result = ""; error = "" } } } }

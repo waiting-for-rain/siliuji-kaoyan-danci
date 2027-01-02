@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.sp
 val LEGAL = listOf(
     Triple("about", "关于本应用", listOf(
         "我的四六级 · 版本 $APP_VERSION",
-        "一款大学英语四级 / 六级背单词与刷题应用：核心/高频/真题/大纲/自定义多本词书可切换背诵（高频与真题词由现有考频数据派生，口径在词书页标注），另有英汉词典可查词，带生词本与错题本、艾宾浩斯复习、刷题、每日短文与打卡统计。学习进度保存在本机，联网时自动更新词库与拉取每日短文，没网照常用本地词库离线背词。")),
+        "一款大学英语四级 / 六级背单词与刷题应用：核心/高频/真题/大纲/自定义多本词书可切换背诵（高频与真题词由现有考频数据派生，口径在词书页标注），另有英汉词典可查词，带错题本与收藏、艾宾浩斯复习、刷题、每日短文与打卡统计。学习进度保存在本机，联网时自动更新词库与拉取每日短文，没网照常用本地词库离线背词。")),
     Triple("permissions", "权限说明", listOf(
         "本应用只申请以下权限：",
         "· 联网：检查并更新词库、上报当天新词生成并拉取每日短文、播放单词发音、获取近义词 / 常用短语 / 单词联想与反义词数据。无网络时使用本地词库与缓存，核心背词功能不受影响。",
@@ -30,8 +30,8 @@ val LEGAL = listOf(
         "除此之外，本应用不申请通讯录、位置、相机、相册、文件等任何其他权限。")),
     Triple("privacy", "隐私政策", listOf(
         "本应用无需注册账号；不收集姓名、手机号等个人身份信息，不接入广告、统计分析或第三方追踪服务。",
-        "学习进度、打卡记录与各项设置保存在本机（应用本地存储）中；云端同步为可选功能，未登录时不上传云端，卸载应用会清除本地进度且无法找回，请用覆盖安装升级并定期导出 JSON 备份。登录腾讯云开发 CloudBase 同步后，仅学习状态（进度/生词/听力记录/打卡/设置）经 HTTPS 同步到你自己的云端账号，行级权限隔离，不传词库与音频；登录令牌不进备份与云端。例外：每天背完今日单词后，应用会把当天新学的单词列表（仅单词与日期）上报到短文生成中转频道（ntfy），用于生成当天的今日短文，每天只上报一次。",
-        "联网功能仅用于：从 GitHub 检查词库更新；上报当天新词并从 GitHub Pages 拉取每日短文与单词扩展数据；向有道词典请求单词发音与词典扩展内容；向 Datamuse（WordNet 词关联数据）请求单词反义词。这些请求只包含所查询的单词本身，不包含个人身份信息。网络服务提供方可能按其自身政策记录常规访问日志。")),
+        "学习进度、打卡记录与各项设置保存在本机（应用本地存储）中；云端同步为可选功能，未登录时不上传云端，卸载应用会清除本地进度且无法找回，请用覆盖安装升级并定期导出 JSON 备份。登录腾讯云开发 CloudBase 同步后，仅学习状态（进度/收藏/听力记录/打卡/设置）经 HTTPS 同步到你自己的云端账号，行级权限隔离，不传词库与音频；登录令牌不进备份与云端。例外：每天背完今日单词后，应用会把当天新学的单词列表（仅单词与日期）上报到短文生成中转频道（ntfy），用于生成当天的今日短文，每天只上报一次。",
+        "联网功能仅用于：从 GitHub 检查词库更新；上报当天新词并从 GitHub Pages 拉取每日短文与单词扩展数据；向有道词典请求单词发音与词典扩展内容；向百度翻译请求例句与译文的整句朗读音频（仅发送被朗读的句子本身）；向 Datamuse（WordNet 词关联数据）请求单词反义词。这些请求只包含所查询的单词本身，不包含个人身份信息。网络服务提供方可能按其自身政策记录常规访问日志。")),
     Triple("agreement", "用户协议", listOf(
         "本应用供个人学习使用。词库、释义、例句与发音来自下述开源来源与在线词典服务，仅供学习参考，可能存在错漏，不保证与考试内容完全一致，也不保证考试结果。",
         "请勿将本应用用于任何违法用途。应用功能与内容可能随版本更新而调整；继续使用即表示接受更新后的说明。")),
@@ -42,6 +42,7 @@ val LEGAL = listOf(
         "· 英汉词典（$DICT_WORD_COUNT 词）基础词条来自开源英汉词典 ECDICT（github.com/skywind3000/ECDICT），遵循 MIT 协议；其中俚语、口语、网络用语词条的中文释义为本应用整理，词义与语域标注核对参考 Wiktionary 英文俚语条目（en.wiktionary.org），该部分按 CC BY-SA 4.0 共享。",
         "· 单词考频（卡片上的「考频 N」）来自 exam-data/CETVocabulary（github.com/exam-data/CETVocabulary），按四六级、考研英语、专四专八约 200 套试卷文本统计词频（词形还原口径），数据按 CC BY-NC-SA 4.0 共享；为词级出现次数，义项级次数无可靠开放数据，故不拆分到义项。",
         "· 短句/篇章/泛听真人例句音频来自 Tatoeba（tatoeba.org），句子与录音按 CC BY 2.0 FR 共享，作者署名见听力页；音频联网流式播放并缓存到本机，失败时回退设备语音。\n" +
+        "· 例句与译文整句朗读音频来自百度翻译在线服务（失败时回退有道短句音频或设备语音），音频缓存到本机。\n" +
         "· 单词发音与近义词 / 常用短语 / 单词联想数据来自有道词典在线服务；反义词数据来自 Datamuse（api.datamuse.com，基于 WordNet 词关联）。形近词由本应用用本地词库按拼写相近计算。",
         "· 本应用为原生安卓应用，界面框架 Jetpack Compose 遵循 Apache-2.0 协议。")))
 
@@ -59,6 +60,7 @@ fun PageHead(ui: Ui, data: AppData, title: String, onBack: (() -> Unit)? = null)
 
 @Composable
 fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
         PageHead(ui, data, "设置") { holder.screen = "main"; holder.tab = "me"; holder.bump() }
@@ -162,6 +164,7 @@ fun SettingsScreen(ui: Ui, data: AppData, holder: Holder) {
 
 @Composable
 fun LegalScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val page = LEGAL.firstOrNull { it.first == holder.legalId } ?: LEGAL[0]
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {
@@ -178,6 +181,7 @@ fun LegalScreen(ui: Ui, data: AppData, holder: Holder) {
 
 @Composable
 fun FlameLevelsScreen(ui: Ui, data: AppData, holder: Holder) {
+    val versionTick = holder.version // 订阅 bump，防 AnimatedContent 跳过重组
     val streak = data.streak(); val lv = flameLevel(streak)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)) {

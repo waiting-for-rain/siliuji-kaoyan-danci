@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,37 +28,55 @@ fun hapticsOn(data: AppData) = data.prefs.optString("cet-haptics") != "off"
 
 @Composable
 fun AudioBtns(ui: Ui, data: AppData, word: String) {
-    val ctx = LocalContext.current
-    var ripple by remember(word) { mutableIntStateOf(0) }
-    val rippleT by androidx.compose.animation.core.animateFloatAsState(
-        if (ripple % 2 == 1) 1f else 0f,
-        androidx.compose.animation.core.tween(if (AnimState.on) 520 else 0),
-        label = "speakerRipple")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         listOf(2 to "美式", 1 to "英式").forEach { (type, label) ->
-            Box(contentAlignment = Alignment.Center) {
-                if (rippleT > 0.01f && rippleT < 0.99f) Box(Modifier.size(44.dp)
-                    .graphicsLayer { val sc = 1f + rippleT * 0.9f; scaleX = sc; scaleY = sc
-                        alpha = (1f - rippleT) * 0.5f }
-                    .border(1.5.dp, ui.accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp)))
-                LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
-                    onClick = { ripple++; Audio.playSingle(ctx, word, type) }) {
-                    Text(label, fontSize = 14.sp, color = ui.buttonInk,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) }
-            }
+            // v1.47：涟漪状态按按钮独立（旧版两钮共享一个 ripple，点哪个两个都触发）
+            androidx.compose.runtime.key(word, type) { AudioBtn(ui, data, word, type, label) }
         }
     }
 }
 
 @Composable
-fun WordChip(ui: Ui, data: AppData, word: String, onOpen: (String) -> Unit) {
+private fun AudioBtn(ui: Ui, data: AppData, word: String, type: Int, label: String) {
+    val ctx = LocalContext.current
+    var ripple by remember(word, type) { mutableIntStateOf(0) }
+    val rippleT by androidx.compose.animation.core.animateFloatAsState(
+        if (ripple % 2 == 1) 1f else 0f,
+        androidx.compose.animation.core.tween(if (AnimState.on) 520 else 0),
+        label = "speakerRipple-$type")
+    Box(contentAlignment = Alignment.Center) {
+        if (rippleT > 0.01f && rippleT < 0.99f) Box(Modifier.size(44.dp)
+            .testTag("audioRipple-$type")
+            .graphicsLayer { val sc = 1f + rippleT * 0.9f; scaleX = sc; scaleY = sc
+                alpha = (1f - rippleT) * 0.5f }
+            .border(1.5.dp, ui.accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp)))
+        LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data),
+            onClick = { ripple++; Audio.playSingle(ctx, word, type) }) {
+            Text(label, fontSize = 14.sp, color = ui.buttonInk,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) }
+    }
+}
+
+// 词卡估算宽（dp）：卡宽由释义行决定，WrapChips 据此分行防挤压竖条
+fun wordChipEstWidthDp(data: AppData, word: String): Int {
+    val sm = shortMeaning(data, resolveEntry(data, word))
+    return maxOf(word.length * 10, sm.length * 13) + 36 + 54 // 含卡内星钮
+}
+
+@Composable
+fun WordChip(ui: Ui, data: AppData, holder: Holder, word: String, onOpen: (String) -> Unit) {
     val e = remember(word) { resolveEntry(data, word) }
     LiquidSurface(ui, radius = 999.dp, hapticsOn = hapticsOn(data), onClick = { onOpen(word) }) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(word, fontFamily = PrintFont, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ui.buttonInk)
-            val sm = shortMeaning(data, e)
-            if (sm.isNotEmpty()) Text(sm, fontSize = 12.sp, color = ui.buttonMuted, maxLines = 1)
+        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                Text(word, fontFamily = PrintFont, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ui.buttonInk)
+                val sm = shortMeaning(data, e)
+                if (sm.isNotEmpty()) Text(sm, fontSize = 12.sp, color = ui.buttonMuted, maxLines = 1)
+            }
+            Spacer(Modifier.width(6.dp))
+            WordStarBtn(ui, data, holder, word)
         }
     }
 }
@@ -104,11 +123,10 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
         Spacer(Modifier.height(12.dp))
         AudioBtns(ui, data, entry.word)
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val fav = data.isFavorite(entry.word)
-            Chip(ui, if (fav) "已收藏" else "收藏", fav, hapticsOn(data), modifier = Modifier.weight(1f)) {
-                data.prog(entry.word).put("favorite", !fav); data.save()
-                holder.showToast(if (fav) "已取消收藏" else "已收藏") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            // 单词收藏：五角星钮（v1.47 用户定），选中实心金黄
+            WordStarBtn(ui, data, holder, entry.word, testTag = "wordStar")
             Chip(ui, "加入自定义词本", false, hapticsOn(data), modifier = Modifier.weight(1f)) {
                 if (data.addCustomWord(entry)) holder.showToast("已加入自定义词本")
                 else holder.showToast("自定义词本里已有这个词") }
@@ -147,8 +165,14 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
                     Text(entry.exampleCn, fontSize = 14.sp, color = ui.muted,
                         modifier = Modifier.padding(top = 6.dp))
                 Spacer(Modifier.height(10.dp))
-                GhostBtn(ui, "朗读例句", Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data)) {
-                    Audio.speakText(ctx, entry.example, 2) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    GhostBtn(ui, "朗读例句", Modifier.weight(1f), hapticsOn = hapticsOn(data)) {
+                        Audio.speakText(ctx, entry.example, 2) }
+                    // 例句收藏：五角星钮，英文+译文+所属单词一起存
+                    ExampleStarBtn(ui, data, holder, entry.word, entry.example,
+                        entry.exampleCn, testTag = "exampleStar")
+                } }
         }
 
         SectionTitle(ui, "单词联想", hapticsOn = hapticsOn(data))
@@ -218,7 +242,9 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
                         val ws = g.optJSONArray("words")
                         if (ws != null) Box(Modifier.padding(top = 6.dp)) {
                             WrapChips((0 until ws.length()).map { ws.optString(it) }
-                                .filter { it.isNotEmpty() }) { w -> WordChip(ui, data, w, ::openWord) }
+                                .filter { it.isNotEmpty() },
+                                estWidthDp = { wordChipEstWidthDp(data, it) }) { w ->
+                                WordChip(ui, data, holder, w, ::openWord) }
                         }
                     }
                 }
@@ -229,7 +255,9 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
         GlassCard(ui) {
             val sim = remember(entry.word) { similarWords(data, entry.word) }
             if (sim.isEmpty()) Text("暂无。", color = ui.muted)
-            else WrapChips(sim.map { it.word }) { w -> WordChip(ui, data, w, ::openWord) }
+            else WrapChips(sim.map { it.word },
+                estWidthDp = { wordChipEstWidthDp(data, it) }) { w ->
+                WordChip(ui, data, holder, w, ::openWord) }
         }
 
         SectionTitle(ui, "易混辨析", hapticsOn = hapticsOn(data))
@@ -286,7 +314,9 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
             when {
                 !antLoaded -> Text("正在加载…", color = ui.muted)
                 antonyms.isNullOrEmpty() -> Text("暂无。", color = ui.muted)
-                else -> WrapChips(antonyms!!) { w -> WordChip(ui, data, w, ::openWord) }
+                else -> WrapChips(antonyms!!,
+                    estWidthDp = { wordChipEstWidthDp(data, it) }) { w ->
+                    WordChip(ui, data, holder, w, ::openWord) }
             }
         }
 
@@ -309,19 +339,6 @@ fun DetailCard(ui: Ui, data: AppData, holder: Holder, entry: WordEntry, mode: St
                 }
                 Text(text, fontSize = 14.sp, color = ui.ink)
                 Spacer(Modifier.height(12.dp))
-                val unf = p?.optBoolean("unfamiliar") == true
-                GhostBtn(ui, if (unf) "移出生疏名单" else "标记为生疏词",
-                    Modifier.fillMaxWidth(), hapticsOn = hapticsOn(data),
-                    color = if (unf) ui.green else ui.danger) {
-                    val row = data.prog(entry.word, pk)
-                    if (unf) { row.put("unfamiliar", false).put("removeProg", 0)
-                        holder.showToast("已移出生疏名单") }
-                    else { row.put("unfamiliar", true)
-                        if (!row.optBoolean("seen")) { row.put("seen", true)
-                            if (row.optString("firstSeen").isEmpty()) row.put("firstSeen", todayStr()) }
-                        holder.showToast("已标记为生疏词") }
-                    data.save(); holder.bump()
-                }
             }
         }
         Spacer(Modifier.height(30.dp))
